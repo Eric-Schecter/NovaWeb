@@ -1,4 +1,4 @@
-import { GraphicsDevice, Pipeline, BlendState, DepthStencilState, EN_BLEND, EN_BLEND_OP, EN_COLOR_WRITE, EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE, EN_PRIMITIVE_TOPOLOGY, EN_STENCIL_OP, RasterizerState, InputLayout, EN_FORMAT, APPEND_ALIGNED_ELEMENT, EN_INPUT_CLASSIFICATION, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_USAGE, EN_INDEX_BUFFER_FORMAT } from 'graphics';
+import { GraphicsDevice, Pipeline, BlendState, DepthStencilState, EN_BLEND, EN_BLEND_OP, EN_COLOR_WRITE, EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE, EN_PRIMITIVE_TOPOLOGY, EN_STENCIL_OP, RasterizerState, InputLayout, EN_FORMAT, EN_INPUT_CLASSIFICATION, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_USAGE, EN_INDEX_BUFFER_FORMAT } from 'graphics';
 import { GPUBufferDesc, WGPUBuffer } from 'graphics/src/core/resources';
 import { Accessor, WebIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -6,7 +6,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 export class SceneRenderer {
     private _pipeline?: Pipeline;
 
-    private _vertexBuffer: WGPUBuffer;
+    private _vertexBuffers: WGPUBuffer[] = [];
 
     private _indexBuffer: WGPUBuffer;
 
@@ -16,12 +16,12 @@ export class SceneRenderer {
     }
 
     public render(): void {
-        if (this._pipeline && this._vertexBuffer && this._indexBuffer) {
+        if (this._pipeline && this._vertexBuffers.length && this._indexBuffer) {
             const cmd = this._graphicsDevie.beginCommand('cmd');
             this._graphicsDevie.beginEvent(cmd, 'render');
             this._graphicsDevie.beginRenderPass(cmd);
             this._graphicsDevie.bindPipeline(cmd, this._pipeline);
-            this._graphicsDevie.bindVertexBuffer(cmd, this._vertexBuffer, 0);
+            this._graphicsDevie.bindVertexBuffers(cmd, this._vertexBuffers, 0);
             this._graphicsDevie.bindIndexBuffer(cmd, this._indexBuffer, EN_INDEX_BUFFER_FORMAT.UINT32, 0);
             this._graphicsDevie.drawIndexed(cmd, this._indexBuffer.getDesc().count);
             this._graphicsDevie.endRenderPass(cmd);
@@ -33,20 +33,26 @@ export class SceneRenderer {
     }
 
     public destroy(): void {
-        this._vertexBuffer.destroy();
+        this._vertexBuffers.forEach(buffer => buffer.destroy());
         this._indexBuffer.destroy();
     }
 
     private async _init() {
         // const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/fullscreen_vs.wgsl'), this._graphicsDevie.createShader('shaders/color_ps.wgsl')]);
-        const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/triangle_vs.wgsl'), this._graphicsDevie.createShader('shaders/color_ps.wgsl')]);
+        const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/mesh_vs.wgsl'), this._graphicsDevie.createShader('shaders/mesh_ps.wgsl')]);
 
         const il: InputLayout = {
             elements: [
                 {
                     semanticIndex: 0,
                     format: EN_FORMAT.R32G32B32_FLOAT,
-                    alignedByteOffset: APPEND_ALIGNED_ELEMENT,
+                    alignedByteOffset: 0,
+                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
+                },
+                {
+                    semanticIndex: 1,
+                    format: EN_FORMAT.R32G32B32_FLOAT,
+                    alignedByteOffset: 0,
                     inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
                 },
                 // {
@@ -140,7 +146,7 @@ export class SceneRenderer {
 
     private async _loadModel() {
         const io = new WebIO().registerExtensions(ALL_EXTENSIONS);
-        const document = await io.read('models/toycar/glTF/toycar.gltf');
+        const document = await io.read('models/box/glTF/box.gltf');
         const meshes = document.getRoot().listMeshes();
         meshes.forEach(mesh => {
             mesh.listPrimitives().forEach(primitive => {
@@ -154,21 +160,25 @@ export class SceneRenderer {
                     console.warn('No INDICES attribute found in primitive', primitive);
                     return;
                 }
-                // const normal = primitive.getAttribute('NORMAL');
                 // const texcoord = primitive.getAttribute('TEXCOORD_0');
-                this._vertexBuffer = this.createVertexBuffer(position);
+                this._vertexBuffers.push(this.createVertexBuffer(position));
+
+                const normal = primitive.getAttribute('NORMAL');
+                if (normal) {
+                    this._vertexBuffers.push(this.createVertexBuffer(normal));
+                }
                 this._indexBuffer = this.createIndexBuffer(indices);
             });
         });
     }
 
-    private createVertexBuffer(position: Accessor): WGPUBuffer {
-        const positionArray = position.getArray();
-        if (!positionArray) {
-            throw new Error('Position accessor does not have an array');
+    private createVertexBuffer(data: Accessor): WGPUBuffer {
+        const dataArray = data.getArray();
+        if (!dataArray) {
+            throw new Error('data accessor does not have an array');
         }
 
-        const vertexData = new Float32Array(positionArray);
+        const vertexData = new Float32Array(dataArray);
 
         const desc: GPUBufferDesc = {
             size: vertexData.byteLength,

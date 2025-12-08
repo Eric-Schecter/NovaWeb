@@ -14,7 +14,6 @@ import {
     isFormatDepthSupport,
     isFormatStencilSupport,
     convertFormatFromWGPU,
-    TypedArray,
     // convertLoadOp,
     // convertStoreOp,
 } from './graphics';
@@ -328,13 +327,15 @@ export class GraphicsDevice implements IGraphicsDevice {
         throw new Error('Method not implemented.');
     }
 
-    public bindVertexBuffer(
+    public bindVertexBuffers(
         cmd: RenderCommandBuffer,
-        vertexBuffer: WGPUBuffer,
+        vertexBuffers: WGPUBuffer[],
         slot: number,
-        offset = 0,
+        offsets: number[] = [],
     ): void {
-        cmd.renderPassEncoder.setVertexBuffer(slot, vertexBuffer.getResource(), offset);
+        for (let i = 0; i < vertexBuffers.length; i++) {
+            cmd.renderPassEncoder.setVertexBuffer(slot + i, vertexBuffers[i].getResource(), offsets[i]);
+        }
     }
 
     public bindIndexBuffer(cmd: RenderCommandBuffer, indexBuffer: WGPUBuffer, format: EN_INDEX_BUFFER_FORMAT, offset: number): void {

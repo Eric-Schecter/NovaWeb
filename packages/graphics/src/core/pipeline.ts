@@ -1,5 +1,4 @@
 import {
-    APPEND_ALIGNED_ELEMENT,
     BlendState,
     convertBlend,
     convertBlendOp,
@@ -290,7 +289,7 @@ export class Pipeline {
                     attributes: [
                         {
                             format: convertVertexFormat(x.format),
-                            offset: APPEND_ALIGNED_ELEMENT,
+                            offset: x.alignedByteOffset,
                             shaderLocation: x.semanticIndex,
                         },
                     ],
