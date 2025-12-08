@@ -1,6 +1,8 @@
 import { vec4 } from 'gl-matrix';
 import { EN_LOAD_OP, EN_STORE_OP } from './renderpass_image';
 
+export type TypedArray = Float32Array | Uint16Array | Uint32Array | Uint8Array;
+
 enum EN_SHADER_DATATYPE {
     NONE,
     FLOAT,

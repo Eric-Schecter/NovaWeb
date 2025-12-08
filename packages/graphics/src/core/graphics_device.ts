@@ -14,6 +14,7 @@ import {
     isFormatDepthSupport,
     isFormatStencilSupport,
     convertFormatFromWGPU,
+    TypedArray,
     // convertLoadOp,
     // convertStoreOp,
 } from './graphics';
@@ -72,11 +73,11 @@ export class GraphicsDevice implements IGraphicsDevice {
         throw new Error('Method not implemented.');
     }
 
-    public createBuffer(desc: GPUBufferDesc, data: number[]): WGPUBuffer {
+    public createBuffer(desc: GPUBufferDesc, data: GPUAllowSharedBufferSource): WGPUBuffer {
         const buffer = new WGPUBuffer(desc, this._device);
 
-        if (data.length) {
-            this._device.queue.writeBuffer(buffer.getResource(), 0, new Float32Array(data), desc.stride, data.length);
+        if (data.byteLength > 0) {
+            this._device.queue.writeBuffer(buffer.getResource(), 0, data, desc.stride, desc.count);
         }
 
         // const { miscFlags, bindFlags } = desc;

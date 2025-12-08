@@ -20,7 +20,7 @@ import { RenderPassImage } from './renderpass_image';
 export interface IGraphicsDevice {
     checkCapability(capability: EN_GRAPHICSDEVICE_CAPABILITY): boolean;
 
-    createBuffer(desc: GPUBufferDesc, data: number[]): WGPUBuffer;
+    createBuffer(desc: GPUBufferDesc, data: GPUAllowSharedBufferSource): WGPUBuffer;
 
     createTexture(desc: TextureDesc, data: SubresourceData[]): Texture;
 

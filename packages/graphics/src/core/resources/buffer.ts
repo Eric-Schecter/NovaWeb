@@ -2,7 +2,7 @@ import { EN_USAGE, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_FORMAT } from '../gra
 import { GPUResource, EN_TYPE } from './resource';
 
 export type GPUBufferDesc = {
-    // count: number; // temp
+    count: number;
 
     size: number;
 

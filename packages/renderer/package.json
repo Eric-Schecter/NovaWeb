@@ -8,6 +8,8 @@
         "build": "dopack --no-devtool site"
     },
     "dependencies": {
+        "@gltf-transform/core": "^4.2.1",
+        "@gltf-transform/extensions": "^4.2.1",
         "gl-matrix": "^3.4.4",
         "graphics": "*"
     },
