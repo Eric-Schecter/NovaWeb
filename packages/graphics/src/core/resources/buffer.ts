@@ -2,7 +2,7 @@ import { EN_USAGE, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_FORMAT } from '../gra
 import { GPUResource, EN_TYPE } from './resource';
 
 export type GPUBufferDesc = {
-    count: number; // temp
+    // count: number; // temp
 
     size: number;
 
@@ -14,9 +14,9 @@ export type GPUBufferDesc = {
 
     stride: number; // only needed for structured buffer types!
 
-    format: EN_FORMAT; // only needed for typed buffer!
+    // format: EN_FORMAT; // only needed for typed buffer!
 
-    alignment: number; // needed for tile pools
+    // alignment: number; // needed for tile pools
 
     name: string; // debug name
 };

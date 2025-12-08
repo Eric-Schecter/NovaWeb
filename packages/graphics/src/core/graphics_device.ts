@@ -76,8 +76,9 @@ export class GraphicsDevice implements IGraphicsDevice {
         const buffer = new WGPUBuffer(desc, this._device);
 
         if (data.length) {
-            this._device.queue.writeBuffer(buffer.getResource(), 0, new Float32Array(data), desc.size);
+            this._device.queue.writeBuffer(buffer.getResource(), 0, new Float32Array(data), desc.stride, data.length);
         }
+
         // const { miscFlags, bindFlags } = desc;
         // if (!(miscFlags & EN_RESOURCE_MISC_FLAG.NO_DEFAULT_DESCRIPTORS)) {
         //     if (bindFlags & EN_BIND_FLAG.SHADER_RESOURCE) {
@@ -190,7 +191,7 @@ export class GraphicsDevice implements IGraphicsDevice {
 
             // todo: configure
             const clearValue = {
-                r: 1, g: 0, b: 0, a: 1
+                r: 1, g: 1, b: 1, a: 1
             }
             const { width, height } = this._context.canvas;
 
@@ -326,16 +327,13 @@ export class GraphicsDevice implements IGraphicsDevice {
         throw new Error('Method not implemented.');
     }
 
-    public bindVertexBuffers(
+    public bindVertexBuffer(
         cmd: RenderCommandBuffer,
-        vertexBuffers: WGPUBuffer[],
+        vertexBuffer: WGPUBuffer,
         slot: number,
-        strides: number[],
-        offsets: number[],
+        offset = 0,
     ): void {
-        for (let i = 0; i < vertexBuffers.length; i++) {
-            cmd.renderPassEncoder.setVertexBuffer(slot, vertexBuffers[i].getResource(), offsets[i]);
-        }
+        cmd.renderPassEncoder.setVertexBuffer(slot, vertexBuffer.getResource(), offset);
     }
 
     public bindIndexBuffer(cmd: RenderCommandBuffer, indexBuffer: WGPUBuffer, format: EN_INDEX_BUFFER_FORMAT, offset: number): void {

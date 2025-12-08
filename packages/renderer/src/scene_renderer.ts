@@ -1,10 +1,31 @@
-import { GraphicsDevice, Pipeline, BlendState, DepthStencilState, EN_BLEND, EN_BLEND_OP, EN_COLOR_WRITE, EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE, EN_PRIMITIVE_TOPOLOGY, EN_STENCIL_OP, RasterizerState } from 'graphics';
+import { GraphicsDevice, Pipeline, BlendState, DepthStencilState, EN_BLEND, EN_BLEND_OP, EN_COLOR_WRITE, EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE, EN_PRIMITIVE_TOPOLOGY, EN_STENCIL_OP, RasterizerState, InputLayout, EN_FORMAT, APPEND_ALIGNED_ELEMENT, EN_INPUT_CLASSIFICATION, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_USAGE } from 'graphics';
+import { GPUBufferDesc, WGPUBuffer } from 'graphics/src/core/resources';
 
 export class SceneRenderer {
     private _pipeline?: Pipeline;
 
+    private _buffer: WGPUBuffer;
+
     public constructor(private _graphicsDevie: GraphicsDevice) {
         this._init();
+
+        const vertexData = [
+            -0.5, -0.5, 0.0,
+            0.5, -0.5, 0.0,
+            0.0, 0.5, 0.0,
+        ];
+        const size = vertexData.length * 4;
+
+        const desc: GPUBufferDesc = {
+            size,
+            name: 'triangle vertex buffer',
+            usage: EN_USAGE.DEFAULT,
+            bindFlags: EN_BIND_FLAG.VERTEX_BUFFER,
+            miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
+            stride: 0,
+        }
+
+        this._buffer = this._graphicsDevie.createBuffer(desc, vertexData);
     }
 
     public render(): void {
@@ -13,6 +34,7 @@ export class SceneRenderer {
             this._graphicsDevie.beginEvent(cmd, 'render');
             this._graphicsDevie.beginRenderPass(cmd);
             this._graphicsDevie.bindPipeline(cmd, this._pipeline);
+            this._graphicsDevie.bindVertexBuffer(cmd, this._buffer, 0);
             this._graphicsDevie.draw(cmd, 3);
             this._graphicsDevie.endRenderPass(cmd);
             this._graphicsDevie.endEvent(cmd);
@@ -22,35 +44,40 @@ export class SceneRenderer {
         requestAnimationFrame(() => this.render());
     }
 
-    private async _init() {
-        const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/color_vs.wgsl'), this._graphicsDevie.createShader('shaders/color_ps.wgsl')]);
+    public destroy(): void {
+        this._buffer.destroy();
+    }
 
-        //     inputLayout.elements = {
-        //   {
-        //         "POSITION",
-        //         0,
-        //         Rendering:: Format:: R32G32_FLOAT,
-        //             0,
-        //             Rendering:: InputLayout:: APPEND_ALIGNED_ELEMENT,
-        //                 Rendering:: InputClassification:: PER_VERTEX_DATA
-        //     },
-        //     {
-        //         "TEXCOORD",
-        //         0,
-        //         Rendering:: Format:: R32G32_FLOAT,
-        //             0,
-        //             Rendering:: InputLayout:: APPEND_ALIGNED_ELEMENT,
-        //                 Rendering:: InputClassification:: PER_VERTEX_DATA
-        //     },
-        //     {
-        //         "COLOR",
-        //         0,
-        //         Rendering:: Format:: R8G8B8A8_UNORM,
-        //             0,
-        //             Rendering:: InputLayout:: APPEND_ALIGNED_ELEMENT,
-        //                 Rendering:: InputClassification:: PER_VERTEX_DATA
-        //     },
-        // };
+    private async _init() {
+        // const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/fullscreen_vs.wgsl'), this._graphicsDevie.createShader('shaders/color_ps.wgsl')]);
+        const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/triangle_vs.wgsl'), this._graphicsDevie.createShader('shaders/color_ps.wgsl')]);
+
+        const il: InputLayout = {
+            elements: [
+                {
+                    semanticIndex: 0,
+                    format: EN_FORMAT.R32G32B32_FLOAT,
+                    alignedByteOffset: APPEND_ALIGNED_ELEMENT,
+                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
+                },
+                // {
+                //     "TEXCOORD",
+                //     0,
+                //     Rendering:: Format:: R32G32_FLOAT,
+                //         0,
+                //         Rendering:: InputLayout:: APPEND_ALIGNED_ELEMENT,
+                //             Rendering:: InputClassification:: PER_VERTEX_DATA
+                // },
+                // {
+                //     "COLOR",
+                //     0,
+                //     Rendering:: Format:: R8G8B8A8_UNORM,
+                //         0,
+                //         Rendering:: InputLayout:: APPEND_ALIGNED_ELEMENT,
+                //             Rendering:: InputClassification:: PER_VERTEX_DATA
+                // },
+            ]
+        };
 
         const dss: DepthStencilState = {
             depthEnable: true,
@@ -111,7 +138,7 @@ export class SceneRenderer {
             ps,
             topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
 
-            // il?: InputLayout;
+            il,
             bs,
             rs,
             dss,

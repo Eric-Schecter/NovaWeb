@@ -530,10 +530,8 @@ export type BlendState = {
 export const APPEND_ALIGNED_ELEMENT = 0;//todo
 
 type InputElement = {
-    semanticName: string;
     semanticIndex: number;
     format: EN_FORMAT;
-    inputSlot: number;
     alignedByteOffset: number;
     inputSlotClass: EN_INPUT_CLASSIFICATION;
 };

@@ -54,7 +54,7 @@ export interface IGraphicsDevice {
 
     bindConstantBuffer(cmd: RenderCommandBuffer, buffer: WGPUBuffer, slot: number, offset: number): void;
 
-    bindVertexBuffers(cmd: RenderCommandBuffer, vertexBuffers: WGPUBuffer[], slot: number, strides: number[], offsets: number[]): void;
+    bindVertexBuffer(cmd: RenderCommandBuffer, vertexBuffer: WGPUBuffer, slot: number, offset: number): void;
 
     bindIndexBuffer(cmd: RenderCommandBuffer, indexBuffer: WGPUBuffer, format: EN_INDEX_BUFFER_FORMAT, offset: number): void;
 

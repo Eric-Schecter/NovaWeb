@@ -284,6 +284,8 @@ export class Pipeline {
         if (il) {
             const { elements } = il;
             for (const x of elements) {
+                console.log(x, getFormatStride(x.format), convertVertexFormat(x.format), 11);
+
                 // one vertex for now
                 const bufferLayout: GPUVertexBufferLayout = {
                     arrayStride: getFormatStride(x.format),
