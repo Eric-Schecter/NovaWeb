@@ -1,0 +1,588 @@
+import { ComputePipeline } from './compute_pipeline';
+import {
+    EN_GRAPHICSDEVICE_CAPABILITY,
+    SubresourceData,
+    // EN_SUBRESOURCE_TYPE,
+    Viewport,
+    Rect,
+    EN_INDEX_BUFFER_FORMAT,
+    // EN_FORMAT,
+    // EN_IMAGE_ASPECT,
+    // Swizzle,
+    EN_BIND_FLAG,
+    EN_RESOURCE_MISC_FLAG,
+    isFormatDepthSupport,
+    isFormatStencilSupport,
+    convertFormatFromWGPU,
+    // convertLoadOp,
+    // convertStoreOp,
+} from './graphics';
+import { IGraphicsDevice } from './i_graphics_device';
+import { PipelineDesc, Pipeline } from './pipeline';
+import { RenderCommandBuffer } from './render_command_buffer';
+import {
+    // EN_LOAD_OP,
+    // EN_STORE_OP,
+    // EN_RENDERTARGET_TYPE,
+    RenderPassImage
+} from './renderpass_image';
+import { RenderPassInfo } from './renderpass_info';
+import { WGPUBuffer, EN_TYPE, GPUBufferDesc, TextureDesc, Texture, Shader, SamplerDesc, Sampler, GPUResource } from './resources';
+
+export class GraphicsDevice implements IGraphicsDevice {
+    private _debug = true;
+
+    private _shadersCached = new Map<string, Shader>();
+
+    private _commandBuffers: RenderCommandBuffer[] = [];
+
+    private constructor(private _device: GPUDevice, private _context: GPUCanvasContext,
+        private _adapter: GPUAdapter
+    ) {
+        console.log(this._adapter);
+    }
+
+    public static async create(canvas: HTMLCanvasElement): Promise<GraphicsDevice> {
+        const context = canvas.getContext('webgpu');
+        if (!context) {
+            throw new Error('WebGPU context not supported');
+        }
+
+        const adapter = await navigator.gpu?.requestAdapter();
+        if (!adapter) {
+            throw new Error('No GPU adapter found');
+        }
+
+        const device = await adapter.requestDevice();
+        if (!device) {
+            throw new Error('Failed to get GPU device');
+        }
+
+        const presentationFormat = navigator.gpu.getPreferredCanvasFormat();
+        context.configure({
+            device,
+            format: presentationFormat,
+            alphaMode: 'premultiplied',
+        });
+
+        return new GraphicsDevice(device, context, adapter);
+    }
+
+    public checkCapability(capability: EN_GRAPHICSDEVICE_CAPABILITY): boolean {
+        throw new Error('Method not implemented.');
+    }
+
+    public createBuffer(desc: GPUBufferDesc, data: number[]): WGPUBuffer {
+        const buffer = new WGPUBuffer(desc, this._device);
+
+        if (data.length) {
+            this._device.queue.writeBuffer(buffer.getResource(), 0, new Float32Array(data), desc.size);
+        }
+        // const { miscFlags, bindFlags } = desc;
+        // if (!(miscFlags & EN_RESOURCE_MISC_FLAG.NO_DEFAULT_DESCRIPTORS)) {
+        //     if (bindFlags & EN_BIND_FLAG.SHADER_RESOURCE) {
+        //         createSubresource(buffer, EN_SUBRESOURCE_TYPE.SRV, 0, desc.size);
+        //     }
+        //     if (bindFlags & EN_BIND_FLAG.UNORDERED_ACCESS) {
+        //         createSubresource(buffer, EN_SUBRESOURCE_TYPE.UAV, 0, desc.size);
+        //     }
+        // }
+
+        return buffer;
+    }
+
+    public createTexture(desc: TextureDesc, data: SubresourceData[]): Texture {
+        const texture = new Texture(desc, data, this._device);
+
+        // if (!HasFlag(desc.misc_flags, ResourceMiscFlag:: NO_DEFAULT_DESCRIPTORS)) {
+        //     if (HasFlag(desc.bind_flags, BindFlag:: RENDER_TARGET)) {
+        //         CreateSubresource(texture, SubresourceType:: RTV);
+        //     }
+        //     if (HasFlag(desc.bind_flags, BindFlag:: DEPTH_STENCIL)) {
+        //         CreateSubresource(texture, SubresourceType:: DSV);
+        //     }
+        //     if (HasFlag(desc.bind_flags, BindFlag:: SHADER_RESOURCE)) {
+        //         CreateSubresource(texture, SubresourceType:: SRV);
+        //     }
+        //     if (HasFlag(desc.bind_flags, BindFlag:: UNORDERED_ACCESS)) {
+        //         CreateSubresource(texture, SubresourceType:: UAV);
+        //     }
+        // }
+
+        return texture;
+    }
+
+    public async createShader(filePath: string): Promise<Shader> {
+        if (this._shadersCached.has(filePath)) {
+            return this._shadersCached.get(filePath) as Shader;
+        }
+        const shader = await Shader.create(filePath, this._device);
+        this._shadersCached.set(filePath, shader);
+        return shader;
+    }
+
+    public createSampler(desc: SamplerDesc): Sampler {
+        const sampler = new Sampler(desc, this._device);
+
+        // todo: cached
+
+        return sampler;
+    }
+
+    public createPipeline(desc: PipelineDesc, renderPassInfo?: RenderPassInfo): Pipeline {
+        const pipeline = new Pipeline(desc, this._device, renderPassInfo);
+
+        // todo: cached
+
+        return pipeline;
+    }
+
+    public createComputePipeline(shader: Shader): ComputePipeline {
+        const pipeline = new ComputePipeline(shader);
+
+        // todo: cached
+
+        return pipeline;
+    }
+
+    public async wait(): Promise<void> {
+        await this._device.queue.onSubmittedWorkDone();
+    }
+
+    public beginCommand(name = ''): RenderCommandBuffer {
+        const commandBuffer = new RenderCommandBuffer();
+
+        // commandBuffer.binder.Init(m_allocation);
+        this._commandBuffers.push(commandBuffer);
+
+        commandBuffer.commandEncoder = this._device.createCommandEncoder({
+            label: name,
+        });
+
+        return commandBuffer;
+    }
+
+    public submit(): void {
+        if (this._commandBuffers.length == 0) {
+            return;
+        }
+
+        const commands: GPUCommandBuffer[] = [];
+
+        for (const cmd of this._commandBuffers) {
+            const { commandEncoder } = cmd;
+
+            const commandBuffer = commandEncoder.finish();
+
+            commands.push(commandBuffer);
+        }
+
+        // submit
+        this._device.queue.submit(commands);
+
+        this._commandBuffers = [];
+    }
+
+    public beginRenderPass(renderCommandBuffer: RenderCommandBuffer, renderpassImages: RenderPassImage[] = []): void {
+        if (renderpassImages.length === 0) {
+            const swapchainTexture = this._context.getCurrentTexture();
+            const swapchainView = swapchainTexture.createView()
+
+            // todo: configure
+            const clearValue = {
+                r: 1, g: 0, b: 0, a: 1
+            }
+            const { width, height } = this._context.canvas;
+
+            const colorAttachment: GPURenderPassColorAttachment = {
+                view: swapchainView,
+                loadOp: 'clear',
+                storeOp: 'store',
+                clearValue
+            };
+
+            const renderPassDesc: GPURenderPassDescriptor = {
+                label: 'renderPass',
+                colorAttachments: [colorAttachment]
+            };
+
+            const renderPassEncoder = renderCommandBuffer.commandEncoder.beginRenderPass(renderPassDesc);
+
+            renderPassEncoder.setViewport(0, 0, width, height, 0, 1);
+            renderPassEncoder.setScissorRect(0, 0, width, height);
+
+            renderCommandBuffer.renderPassEncoder = renderPassEncoder;
+
+            renderCommandBuffer.renderPassInfo = new RenderPassInfo(convertFormatFromWGPU(navigator.gpu.getPreferredCanvasFormat()));
+
+        } else {
+            const colorAttachments: GPURenderPassColorAttachment[] = [];
+            let depthStencilAttachment: GPURenderPassDepthStencilAttachment | undefined;
+
+            // for (const renderpassImage of renderpassImages) {
+            //     const { texture, subresource, type, loadop, storeop } = renderpassImage;
+            //     const { clear, format } = texture.getDesc();
+
+            //     switch (type) {
+            //         case EN_RENDERTARGET_TYPE.RENDERTARGET: {
+            //             const view = subresource < 0 ? texture.RTV.ImageView
+            //                 : texture.subresourcesRTV[subresource].ImageView;
+
+            //             const colorAttachment: GPURenderPassColorAttachment = {
+            //                 view,
+            //                 loadOp: convertLoadOp(loadop),
+            //                 storeop: convertStoreOp(storeop),
+            //                 clearValue: {
+            //                     r: clear.value
+            //                 }
+            //             };
+
+            //             colorAttachments.push(colorAttachment);
+            //             break;
+            //         }
+            //         case EN_RENDERTARGET_TYPE.DEPTH_STENCIL: {
+            //             const view = subresource < 0 ? texture.DSV.ImageView
+            //                 : texture.subresourcesDSV[subresource].ImageView;
+            //             depthStencilAttachment = {
+            //                 view,
+            //                 depthLoadOp: convertLoadOp(loadop),
+            //                 depthStoreOp: convertStoreOp(storeop),
+            //                 depthClearValue: {
+            //                     clear.depth_stencil.depth
+            //                 }
+            //             }
+
+            //             if (isFormatStencilSupport(format)) {
+            //                 depthStencilAttachment.stencilLoadOp = convertLoadOp(loadop);
+            //                 depthStencilAttachment.stencilStoreOp = convertStoreOp(storeop);
+            //                 depthStencilAttachment.stencilClearValue = clear.depth_stencil.stencil;
+            //             }
+
+            //             break;
+            //         }
+            //         default: {
+            //             console.error('not supported');
+            //             break;
+            //         }
+            //     }
+            // }
+
+            const renderPassDesc: GPURenderPassDescriptor = {
+                colorAttachments,
+            }
+            renderPassDesc.depthStencilAttachment = depthStencilAttachment;
+
+            renderCommandBuffer.commandEncoder.beginRenderPass(renderPassDesc);
+        }
+    }
+
+    public endRenderPass(cmd: RenderCommandBuffer): void {
+        cmd.renderPassEncoder.end();
+
+        cmd.renderPassInfo = undefined;
+    }
+
+    public bindViewport(cmd: RenderCommandBuffer, viewport: Viewport): void {
+        const { topLeftX, topLeftY, width, height, minDepth, maxDepth } = viewport;
+        cmd.renderPassEncoder.setViewport(topLeftX, topLeftY, width, height, minDepth, maxDepth);
+    }
+
+    public bindScissorRects(cmd: RenderCommandBuffer, rect: Rect): void {
+        const { left, right, top, bottom } = rect;
+        const x = Math.max(0, left);
+        const y = Math.max(0, top);
+        const width = Math.abs(right - left);
+        const height = Math.abs(top - bottom);
+        cmd.renderPassEncoder.setScissorRect(x, y, width, height);
+    }
+
+    public bindResource(cmd: RenderCommandBuffer, resource: GPUResource, slot: number, subresource: number): void {
+        // const binder = cmd.binder;
+        // if (binder.table.SRV[slot] != resource || binder.table.SRV_index[slot] != subresource) {
+        //     binder.table.SRV[slot] = resource;
+        //     binder.table.SRV_index[slot] = subresource;
+        //     binder.dirty = true;
+        // }
+    }
+
+    public bindUAV(cmd: RenderCommandBuffer, resource: GPUResource, slot: number, subresource: number): void {
+        // const binder = cmd.binder;
+        // if (binder.table.UAV[slot] != resource || binder.table.UAV_index[slot] != subresource) {
+        //     binder.table.UAV[slot] = resource;
+        //     binder.table.UAV_index[slot] = subresource;
+        //     binder.dirty = true;
+        // }
+    }
+
+    public bindSampler(cmd: RenderCommandBuffer, sampler: Sampler, slot: number): void {
+        // const binder = cmd.binder;
+        // if (binder.table.SAM[slot] != sampler) {
+        //     binder.table.SAM[slot] = sampler;
+        //     binder.dirty = true;
+        // }
+    }
+
+    public bindConstantBuffer(cmd: RenderCommandBuffer, buffer: WGPUBuffer, slot: number, offset: number): void {
+        throw new Error('Method not implemented.');
+    }
+
+    public bindVertexBuffers(
+        cmd: RenderCommandBuffer,
+        vertexBuffers: WGPUBuffer[],
+        slot: number,
+        strides: number[],
+        offsets: number[],
+    ): void {
+        for (let i = 0; i < vertexBuffers.length; i++) {
+            cmd.renderPassEncoder.setVertexBuffer(slot, vertexBuffers[i].getResource(), offsets[i]);
+        }
+    }
+
+    public bindIndexBuffer(cmd: RenderCommandBuffer, indexBuffer: WGPUBuffer, format: EN_INDEX_BUFFER_FORMAT, offset: number): void {
+        cmd.renderPassEncoder.setIndexBuffer(
+            indexBuffer.getResource(),
+            format == EN_INDEX_BUFFER_FORMAT.UINT16 ? 'uint16' : 'uint32',
+            offset);
+    }
+
+    public bindStencilRef(cmd: RenderCommandBuffer, value: number): void {
+        cmd.renderPassEncoder.setStencilReference(value);
+    }
+
+    public bindPipeline(cmd: RenderCommandBuffer, pipeline: Pipeline): void {
+        if (cmd.graphicsPipeline == pipeline) {
+            return;
+        }
+
+        cmd.computePipeline = undefined;
+
+        // cmd.binder.dirty = true;
+
+        const pl = pipeline.getResource();
+        if (pl) {
+            cmd.renderPassEncoder.setPipeline(pl);
+
+            // webgpuCommandBuffer->PrePipeline = WebGPUPipeline;
+        }
+
+        cmd.graphicsPipeline = pipeline;
+    }
+
+    public bindComputePipeline(cmd: RenderCommandBuffer, pipeline: ComputePipeline): void {
+        throw new Error('Method not implemented.');
+    }
+
+    // public createSubresource(buffer: GPUBuffer, type: EN_SUBRESOURCE_TYPE, offset: number, size: number, format: EN_FORMAT): void {
+
+    // }
+
+    // public createSubresource(
+    //     texture: Texture,
+    //     type: EN_SUBRESOURCE_TYPE,
+    //     firstSlice: number,
+    //     sliceCount: number,
+    //     firstMip: number,
+    //     mipCount: number,
+    //     format: EN_FORMAT,
+    //     aspect: EN_IMAGE_ASPECT,
+    //     swizzle: Swizzle,
+    // ): void {
+
+    // }
+
+    public pushConstants(cmd: RenderCommandBuffer, data: any, size: number, offset: number): void {
+        throw new Error('Method not implemented.');
+    }
+
+    public draw(cmd: RenderCommandBuffer, vertexCount: number, startVertexLocation = 0): void {
+        this._preDraw(cmd);
+
+        cmd.renderPassEncoder.draw(vertexCount, 1, startVertexLocation, 0);
+    }
+
+    public drawIndexed(cmd: RenderCommandBuffer, indexCount: number, startIndexLocation = 0, baseVertexLocation = 0): void {
+        this._preDraw(cmd);
+
+        cmd.renderPassEncoder.drawIndexed(indexCount, 1, startIndexLocation, baseVertexLocation, 0);
+    }
+
+    public drawInstanced(
+        cmd: RenderCommandBuffer,
+        vertexCount: number,
+        instanceCount: number,
+        startVertexLocation = 0,
+        startInstanceLocation = 0,
+    ): void {
+        this._preDraw(cmd);
+
+        cmd.renderPassEncoder.draw(vertexCount, instanceCount, startVertexLocation, startInstanceLocation);
+    }
+
+    public drawIndexedInstanced(
+        cmd: RenderCommandBuffer,
+        indexCount: number,
+        instanceCount: number,
+        startIndexLocation = 0,
+        baseVertexLocation = 0,
+        startInstanceLocation = 0,
+    ): void {
+        this._preDraw(cmd);
+
+        cmd.renderPassEncoder.drawIndexed(indexCount, instanceCount, startIndexLocation, baseVertexLocation, startInstanceLocation);
+    }
+
+    public dispatch(cmd: RenderCommandBuffer, threadGroupCountX: number, threadGroupCountY: number, threadGroupCountZ: number): void {
+        this._preDispatch(cmd);
+
+        cmd.computePassEncoder.dispatchWorkgroups(threadGroupCountX, threadGroupCountY, threadGroupCountZ);
+    }
+
+    public dispatchIndirect(cmd: RenderCommandBuffer, args: WGPUBuffer, args_offset: number): void {
+        this._preDispatch(cmd);
+
+        cmd.computePassEncoder.dispatchWorkgroupsIndirect(args.getResource(), args_offset);
+    }
+
+    public copyResource(cmd: RenderCommandBuffer, src: Texture, dst: Texture): void {
+        const src_desc = src.getDesc();
+        const dst_desc = dst.getDesc();
+
+        const source: GPUTexelCopyTextureInfo = {
+            texture: src.getResource(),
+            origin: { x: 0, y: 0, z: 0 },
+            mipLevel: 0,
+        };
+
+        if (isFormatDepthSupport(src_desc.format)) {
+            if (isFormatStencilSupport(src_desc.format)) {
+                source.aspect = 'all';
+            } else {
+                source.aspect = 'depth-only';
+            }
+        } else {
+            source.aspect = 'all';
+        }
+
+        const destination: GPUTexelCopyTextureInfo = {
+            texture: dst.getResource(),
+            origin: { x: 0, y: 0, z: 0 },
+            mipLevel: 0,
+        };
+
+        if (dst_desc.bindFlags & EN_BIND_FLAG.DEPTH_STENCIL) {
+            if (isFormatStencilSupport(dst_desc.format)) {
+                destination.aspect = 'all';
+            } else {
+                destination.aspect = 'depth-only';
+            }
+        } else {
+            destination.aspect = 'all';
+        }
+
+        const copySize: GPUExtent3D = { width: dst_desc.width, height: dst_desc.height, depthOrArrayLayers: Math.max(1, dst_desc.depth) };
+
+        cmd.commandEncoder.copyTextureToTexture(source, destination, copySize);
+    }
+
+    public copyBuffer(cmd: RenderCommandBuffer, dst: WGPUBuffer, dstOffset: number, src: WGPUBuffer, srcOffset: number, size: number): void {
+        cmd.commandEncoder.copyBufferToBuffer(src.getResource(), srcOffset, dst.getResource(), dstOffset, size);
+    }
+
+    public clearUAV(cmd: RenderCommandBuffer, resource: Texture | WGPUBuffer, value: number): void {
+        if (resource.type === EN_TYPE.BUFFER) {
+            const buffer = resource as WGPUBuffer;
+            const bufferSize = buffer.getDesc().size;
+
+            const desc: GPUBufferDescriptor = {
+                size: bufferSize,
+                usage: GPUBufferUsage.COPY_SRC,
+                mappedAtCreation: true,
+            };
+
+            const zeroBuffer = this._device.createBuffer(desc);
+            new Uint8Array(zeroBuffer.getMappedRange()).fill(0);
+            zeroBuffer.unmap();
+
+            cmd.commandEncoder.copyBufferToBuffer(zeroBuffer, 0, buffer.getResource(), 0, bufferSize);
+        } else if (resource.type === EN_TYPE.TEXTURE) {
+            const texture = resource as Texture;
+
+            const view = texture.getResource().createView();
+
+            const colorAttachment: GPURenderPassColorAttachment = {
+                view,
+                loadOp: 'clear',
+                storeOp: 'store',
+                clearValue: { r: value, g: value, b: value, a: value },
+            };
+
+            const desc: GPURenderPassDescriptor = {
+                colorAttachments: [colorAttachment],
+            };
+
+            cmd.commandEncoder.beginRenderPass(desc);
+            cmd.renderPassEncoder.end();
+        } else {
+            console.error('not supported');
+        }
+    }
+
+    public beginEvent(cmd: RenderCommandBuffer, name: string): void {
+        if (!this._debug) {
+            return;
+        }
+        cmd.commandEncoder.pushDebugGroup(name);
+    }
+
+    public endEvent(cmd: RenderCommandBuffer): void {
+        if (!this._debug) {
+            return;
+        }
+        cmd.commandEncoder.popDebugGroup();
+    }
+
+    public setMarker(cmd: RenderCommandBuffer, name: string): void {
+        if (!this._debug) {
+            return;
+        }
+        cmd.renderPassEncoder.insertDebugMarker(name);
+    }
+
+    public getMinOffsetAlignment(desc: GPUBufferDesc): number {
+        let alignment = 1;
+        const { bindFlags, miscFlags } = desc;
+        if (bindFlags & EN_BIND_FLAG.CONSTANT_BUFFER) {
+            alignment = Math.max(alignment, this._device.limits.minUniformBufferOffsetAlignment);
+        }
+        if (miscFlags & EN_RESOURCE_MISC_FLAG.BUFFER_RAW || miscFlags & EN_RESOURCE_MISC_FLAG.BUFFER_STRUCTURED) {
+            alignment = Math.max(alignment, this._device.limits.minStorageBufferOffsetAlignment);
+        }
+        return alignment;
+    }
+
+    public getFrameCount(): number {
+        throw new Error('Method not implemented.');
+    }
+
+    private _preDraw(cmd: RenderCommandBuffer): void {
+        const { graphicsPipeline } = cmd;
+        if (!graphicsPipeline?.getResource() && cmd.renderPassInfo) {
+            graphicsPipeline?.createPipeline(cmd.renderPassInfo, this._device);
+        }
+
+        // if (graphicsPipeline != cmd.PrePipeline) {
+        const pipeline = graphicsPipeline?.getResource();
+        if (pipeline) {
+            cmd.renderPassEncoder.setPipeline(pipeline);
+        } else {
+            console.error('no pipeline');
+        }
+
+        // webgpuCommandBuffer -> PrePipeline = webgpuCommandBuffer -> GraphicsPipeline;
+        // }
+
+        // cmd.binder.Flush(cmd, GetBufferIndex());
+    }
+
+    private _preDispatch(cmd: RenderCommandBuffer): void { }
+}

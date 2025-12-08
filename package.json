@@ -1,0 +1,14 @@
+{
+    "name": "root",
+    "private": true,
+    "devDependencies": {
+        "lerna": "3.22.1",
+        "typescript": "^4.9.0",
+        "dopack": "file:packages/dopack",
+        "eslint": "file:packages/eslint"
+    },
+    "workspaces": [
+        "packages/*"
+    ],
+    "version": "0.0.3"
+}
