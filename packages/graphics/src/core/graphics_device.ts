@@ -36,9 +36,12 @@ export class GraphicsDevice implements IGraphicsDevice {
 
     private _commandBuffers: RenderCommandBuffer[] = [];
 
-    private constructor(private _device: GPUDevice, private _context: GPUCanvasContext,
-        private _adapter: GPUAdapter
+    public limits: GPUSupportedLimits;
+
+    private constructor(public _device: GPUDevice, private _context: GPUCanvasContext,
+        private _adapter: GPUAdapter, public canvas: HTMLCanvasElement,
     ) {
+        this.limits = _device.limits;
         console.log(this._adapter);
     }
 
@@ -65,7 +68,16 @@ export class GraphicsDevice implements IGraphicsDevice {
             alphaMode: 'premultiplied',
         });
 
-        return new GraphicsDevice(device, context, adapter);
+        device.lost.then((info) => {
+            console.error(`WebGPU device was lost: ${info.message}`);
+
+            // 'reason' will be 'destroyed' if we intentionally destroy the device.
+            // if (info.reason !== 'destroyed') {
+
+            // }
+        });
+
+        return new GraphicsDevice(device, context, adapter, canvas);
     }
 
     public checkCapability(capability: EN_GRAPHICSDEVICE_CAPABILITY): boolean {

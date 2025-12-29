@@ -10,24 +10,45 @@ export class SceneRenderer {
 
     private _indexBuffer: WGPUBuffer;
 
+    private _uniformBuffer: WGPUBuffer;
+
+    private _needUpdate = true;
+
     public constructor(private _graphicsDevie: GraphicsDevice) {
-        this._init();
+        this._setupPipeline();
         this._loadModel();
+        this._setupUniformBuffer();
+
+        const observer = new ResizeObserver(entries => {
+            const { limits: { maxTextureDimension2D } } = this._graphicsDevie;
+            for (const entry of entries) {
+                const canvas = entry.target as HTMLCanvasElement;
+                const width = entry.contentBoxSize[0].inlineSize;
+                const height = entry.contentBoxSize[0].blockSize;
+                canvas.width = Math.max(1, Math.min(width, maxTextureDimension2D));
+                canvas.height = Math.max(1, Math.min(height, maxTextureDimension2D));
+            }
+            this._needUpdate = true;
+        });
+        observer.observe(this._graphicsDevie.canvas);
     }
 
     public render(): void {
-        if (this._pipeline && this._vertexBuffers.length && this._indexBuffer) {
-            const cmd = this._graphicsDevie.beginCommand('cmd');
-            this._graphicsDevie.beginEvent(cmd, 'render');
-            this._graphicsDevie.beginRenderPass(cmd);
-            this._graphicsDevie.bindPipeline(cmd, this._pipeline);
-            this._graphicsDevie.bindVertexBuffers(cmd, this._vertexBuffers, 0);
-            this._graphicsDevie.bindIndexBuffer(cmd, this._indexBuffer, EN_INDEX_BUFFER_FORMAT.UINT32, 0);
-            this._graphicsDevie.drawIndexed(cmd, this._indexBuffer.getDesc().count);
-            this._graphicsDevie.endRenderPass(cmd);
-            this._graphicsDevie.endEvent(cmd);
+        if (this._needUpdate) {
+            if (this._pipeline && this._vertexBuffers.length && this._indexBuffer && this._uniformBuffer) {
+                const cmd = this._graphicsDevie.beginCommand('cmd');
+                this._graphicsDevie.beginEvent(cmd, 'render');
+                this._graphicsDevie.beginRenderPass(cmd);
+                this._graphicsDevie.bindPipeline(cmd, this._pipeline);
+                this._graphicsDevie.bindVertexBuffers(cmd, this._vertexBuffers, 0);
+                this._graphicsDevie.bindIndexBuffer(cmd, this._indexBuffer, EN_INDEX_BUFFER_FORMAT.UINT32, 0);
+                this._graphicsDevie.bindResource(cmd, this._uniformBuffer, 0, 0);
+                this._graphicsDevie.drawIndexed(cmd, this._indexBuffer.getDesc().count);
+                this._graphicsDevie.endRenderPass(cmd);
+                this._graphicsDevie.endEvent(cmd);
 
-            this._graphicsDevie.submit();
+                this._graphicsDevie.submit();
+            }
         }
         requestAnimationFrame(() => this.render());
     }
@@ -37,7 +58,21 @@ export class SceneRenderer {
         this._indexBuffer.destroy();
     }
 
-    private async _init() {
+    private _setupUniformBuffer() {
+        const color = new Float32Array([1.0, 0.0, 0.0, 1.0]);
+        const desc: GPUBufferDesc = {
+            size: 16,
+            name: 'color buffer',
+            usage: EN_USAGE.DEFAULT,
+            bindFlags: EN_BIND_FLAG.CONSTANT_BUFFER,
+            miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
+            stride: 0,
+            count: color.byteLength / Float32Array.BYTES_PER_ELEMENT,
+        }
+        this._uniformBuffer = this._graphicsDevie.createBuffer(desc, color);
+    }
+
+    private async _setupPipeline() {
         // const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/fullscreen_vs.wgsl'), this._graphicsDevie.createShader('shaders/color_ps.wgsl')]);
         const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/mesh_vs.wgsl'), this._graphicsDevie.createShader('shaders/mesh_ps.wgsl')]);
 
