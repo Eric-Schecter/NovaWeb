@@ -168,6 +168,7 @@ export class Pipeline {
 
     private _setupDepthStencilInfo(depthFormat: EN_FORMAT): GPUDepthStencilState | undefined {
         const { dss, rs } = this._desc;
+
         if (!dss) {
             return undefined;
         }

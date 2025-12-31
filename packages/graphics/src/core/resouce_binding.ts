@@ -1,7 +1,61 @@
 import { RenderCommandBuffer } from "./render_command_buffer";
+import { EN_TYPE, GPUResource, Sampler, Texture, WGPUBuffer } from "./resources";
+
+class DescriptorBindingTable {
+    CBV: WGPUBuffer[] = []; // uniform buffer
+    CBV_offset: number[] = [];
+    SRV: GPUResource[] = []; // read only
+    SRV_index: number[] = [];
+    UAV: GPUResource[] = []; // read/write
+    UAV_index: number[] = [];
+    SAM: Sampler[] = [];
+};
 
 export class ResourceBinding {
-    public update(cmd: RenderCommandBuffer): void {
+    public dirty = false;
 
+    public table = new DescriptorBindingTable();
+
+    public Flush(cmd: RenderCommandBuffer, device: GPUDevice): void {
+        if (!this.dirty) {
+            return;
+        }
+        const entries: GPUBindGroupEntry[] = [];
+        for (let i = 0; i < this.table.SRV.length; i++) {
+            const resource = this.table.SRV[i];
+            if (resource) {
+                if (resource.type === EN_TYPE.BUFFER) {
+                    const buffer = (resource as WGPUBuffer);
+                    entries.push({
+                        binding: i, resource: {
+                            buffer: buffer.getResource(),
+                            offset: 0,
+                            size: buffer.getDesc().size,
+                        }
+                    });
+                } else if (resource.type === EN_TYPE.TEXTURE) {
+                    entries.push({ binding: i, resource: (resource as Texture).getResource() });
+                } else {
+                    throw new Error('not supported type');
+                }
+            }
+        }
+
+        if (cmd.graphicsPipeline) {
+            const bindGroup = device.createBindGroup({
+                layout: cmd.graphicsPipeline.getResource()?.getBindGroupLayout(0) as GPUBindGroupLayout,
+                entries,
+            });
+            cmd.renderPassEncoder.setBindGroup(0, bindGroup);
+        }
+        // if (cmd.computePipeline) {
+        //     const bindGroup = device.createBindGroup({
+        //         layout: cmd.computePipeline.getResource()?.getBindGroupLayout(0) as GPUBindGroupLayout,
+        //         entries,
+        //     });
+        //     cmd.computePassEncoder.setBindGroup(0, bindGroup);
+        // }
+
+        this.dirty = false;
     }
 }

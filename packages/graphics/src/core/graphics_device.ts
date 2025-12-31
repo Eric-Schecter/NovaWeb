@@ -36,6 +36,8 @@ export class GraphicsDevice implements IGraphicsDevice {
 
     private _commandBuffers: RenderCommandBuffer[] = [];
 
+    private _depthTexture: GPUTexture;
+
     public limits: GPUSupportedLimits;
 
     private constructor(public _device: GPUDevice, private _context: GPUCanvasContext,
@@ -203,20 +205,34 @@ export class GraphicsDevice implements IGraphicsDevice {
 
             // todo: configure
             const clearValue = {
-                r: 1, g: 1, b: 1, a: 1
+                r: 0.2, g: 0.2, b: 0.2, a: 1
             }
+            const depthClearValue = 1;
             const { width, height } = this._context.canvas;
 
-            const colorAttachment: GPURenderPassColorAttachment = {
-                view: swapchainView,
-                loadOp: 'clear',
-                storeOp: 'store',
-                clearValue
-            };
+            if (!this._depthTexture || this._depthTexture.width !== width || this._depthTexture.height !== height) {
+                this._depthTexture?.destroy();
+                this._depthTexture = this._device.createTexture({
+                    size: [width, height],
+                    format: 'depth24plus',
+                    usage: GPUTextureUsage.RENDER_ATTACHMENT,
+                });
+            }
 
             const renderPassDesc: GPURenderPassDescriptor = {
                 label: 'renderPass',
-                colorAttachments: [colorAttachment]
+                colorAttachments: [{
+                    view: swapchainView,
+                    loadOp: 'clear',
+                    storeOp: 'store',
+                    clearValue
+                }],
+                depthStencilAttachment: { // todo: how to judge not enable
+                    view: this._depthTexture.createView(),
+                    depthClearValue,
+                    depthLoadOp: 'clear',
+                    depthStoreOp: 'store',
+                }
             };
 
             const renderPassEncoder = renderCommandBuffer.commandEncoder.beginRenderPass(renderPassDesc);
@@ -226,7 +242,7 @@ export class GraphicsDevice implements IGraphicsDevice {
 
             renderCommandBuffer.renderPassEncoder = renderPassEncoder;
 
-            renderCommandBuffer.renderPassInfo = new RenderPassInfo(convertFormatFromWGPU(navigator.gpu.getPreferredCanvasFormat()));
+            renderCommandBuffer.renderPassInfo = new RenderPassInfo(convertFormatFromWGPU(navigator.gpu.getPreferredCanvasFormat()), convertFormatFromWGPU(this._depthTexture.format));
 
         } else {
             const colorAttachments: GPURenderPassColorAttachment[] = [];
@@ -310,33 +326,43 @@ export class GraphicsDevice implements IGraphicsDevice {
     }
 
     public bindResource(cmd: RenderCommandBuffer, resource: GPUResource, slot: number, subresource: number): void {
-        // const binder = cmd.binder;
-        // if (binder.table.SRV[slot] != resource || binder.table.SRV_index[slot] != subresource) {
-        //     binder.table.SRV[slot] = resource;
-        //     binder.table.SRV_index[slot] = subresource;
-        //     binder.dirty = true;
-        // }
+        const binder = cmd.binder;
+        if (binder.table.SRV[slot] != resource || binder.table.SRV_index[slot] != subresource) {
+            binder.table.SRV[slot] = resource;
+            binder.table.SRV_index[slot] = subresource;
+            binder.dirty = true;
+        }
     }
 
     public bindUAV(cmd: RenderCommandBuffer, resource: GPUResource, slot: number, subresource: number): void {
-        // const binder = cmd.binder;
-        // if (binder.table.UAV[slot] != resource || binder.table.UAV_index[slot] != subresource) {
-        //     binder.table.UAV[slot] = resource;
-        //     binder.table.UAV_index[slot] = subresource;
-        //     binder.dirty = true;
-        // }
+        const binder = cmd.binder;
+        if (binder.table.UAV[slot] != resource || binder.table.UAV_index[slot] != subresource) {
+            binder.table.UAV[slot] = resource;
+            binder.table.UAV_index[slot] = subresource;
+            binder.dirty = true;
+        }
     }
 
     public bindSampler(cmd: RenderCommandBuffer, sampler: Sampler, slot: number): void {
-        // const binder = cmd.binder;
-        // if (binder.table.SAM[slot] != sampler) {
-        //     binder.table.SAM[slot] = sampler;
-        //     binder.dirty = true;
-        // }
+        const binder = cmd.binder;
+        if (binder.table.SAM[slot] != sampler) {
+            binder.table.SAM[slot] = sampler;
+            binder.dirty = true;
+        }
     }
 
     public bindConstantBuffer(cmd: RenderCommandBuffer, buffer: WGPUBuffer, slot: number, offset: number): void {
-        throw new Error('Method not implemented.');
+        const binder = cmd.binder;
+
+        if (binder.table.CBV[slot] != buffer) {
+            binder.table.CBV[slot] = buffer;
+            binder.dirty = true;
+        }
+
+        if (binder.table.CBV_offset[slot] != offset) {
+            binder.table.CBV_offset[slot] = offset;
+            binder.dirty = true;
+        }
     }
 
     public bindVertexBuffers(
@@ -587,13 +613,14 @@ export class GraphicsDevice implements IGraphicsDevice {
         if (pipeline) {
             cmd.renderPassEncoder.setPipeline(pipeline);
         } else {
-            console.error('no pipeline');
+            // console.error('no pipeline');
+            throw new Error('no pipeline');
         }
 
         // webgpuCommandBuffer -> PrePipeline = webgpuCommandBuffer -> GraphicsPipeline;
         // }
 
-        // cmd.binder.Flush(cmd, GetBufferIndex());
+        cmd.binder.Flush(cmd, this._device);
     }
 
     private _preDispatch(cmd: RenderCommandBuffer): void { }

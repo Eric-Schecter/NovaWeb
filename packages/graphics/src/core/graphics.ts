@@ -147,6 +147,7 @@ export enum EN_FORMAT {
     R32_FLOAT,
     R32_UINT,
     R32_SINT,
+    D24_UNORM,
     D24_UNORM_S8_UINT, // depth (24-bit) + stencil (8-bit) | SRV: R24_INTERNAL (default or depth aspect), R8_UINT
     // (stencil aspect)
     R9G9B9E5_SHAREDEXP,
@@ -963,13 +964,9 @@ export function convertComparisonFunc(value: EN_COMPARISION_FUNC): GPUCompareFun
 
 export function convertFormatToWGPU(value: EN_FORMAT): GPUTextureFormat {
     switch (value) {
-        case EN_FORMAT.UNKNOWN: return undefined as any;
         case EN_FORMAT.R32G32B32A32_FLOAT: return 'rgba32float';
         case EN_FORMAT.R32G32B32A32_UINT: return 'rgba32uint';
         case EN_FORMAT.R32G32B32A32_SINT: return 'rgba32sint';
-        case EN_FORMAT.R32G32B32_FLOAT: return undefined as any;
-        case EN_FORMAT.R32G32B32_UINT: return undefined as any;
-        case EN_FORMAT.R32G32B32_SINT: return undefined as any;
         case EN_FORMAT.R16G16B16A16_FLOAT: return 'rgba16float';
         case EN_FORMAT.R16G16B16A16_UNORM: return 'rgba16unorm';
         case EN_FORMAT.R16G16B16A16_UINT: return 'rgba16uint';
@@ -980,6 +977,7 @@ export function convertFormatToWGPU(value: EN_FORMAT): GPUTextureFormat {
         case EN_FORMAT.R32G32_SINT: return 'rg32sint';
         case EN_FORMAT.D32_FLOAT_S8X24_UINT: return 'depth32float-stencil8';
         case EN_FORMAT.D32_FLOAT: return 'depth32float';
+        case EN_FORMAT.D24_UNORM: return 'depth24plus';
         case EN_FORMAT.D24_UNORM_S8_UINT: return 'depth24plus-stencil8';
         case EN_FORMAT.D16_UNORM: return 'depth16unorm';
         case EN_FORMAT.R10G10B10A2_UNORM: return 'rgb10a2unorm';
@@ -1028,8 +1026,15 @@ export function convertFormatToWGPU(value: EN_FORMAT): GPUTextureFormat {
         case EN_FORMAT.BC7_UNORM_SRGB: return 'bc7-rgba-unorm-srgb';
         case EN_FORMAT.B8G8R8A8_UNORM: return 'bgra8unorm';
         case EN_FORMAT.B8G8R8A8_UNORM_SRGB: return 'bgra8unorm-srgb';
-        case EN_FORMAT.NV12: return undefined as any;
-        default: return undefined as any;
+        case EN_FORMAT.UNKNOWN:
+        case EN_FORMAT.NV12:
+        case EN_FORMAT.R32G32B32_FLOAT:
+        case EN_FORMAT.R32G32B32_UINT:
+        case EN_FORMAT.R32G32B32_SINT:
+        default: {
+            console.error('not supported format');
+            return undefined as any;
+        }
     }
 }
 
@@ -1156,6 +1161,8 @@ export function convertFormatFromWGPU(value: GPUTextureFormat): EN_FORMAT {
             return EN_FORMAT.D32_FLOAT_S8X24_UINT;
         case 'depth32float':
             return EN_FORMAT.D32_FLOAT;
+        case 'depth24plus':
+            return EN_FORMAT.D24_UNORM;
         case 'depth24plus-stencil8':
             return EN_FORMAT.D24_UNORM_S8_UINT;
         case 'depth16unorm':

@@ -8,11 +8,11 @@ export class RenderPassInfo {
 
     public rtFormats: EN_FORMAT[] = [];
 
-    public constructor(format: EN_FORMAT);
+    public constructor(format: EN_FORMAT, depthFormat?: EN_FORMAT);
 
-    public constructor(images: RenderPassImage[]);
+    public constructor(images: RenderPassImage[], b?: unknown);
 
-    public constructor(a: RenderPassImage[] | EN_FORMAT) {
+    public constructor(a: RenderPassImage[] | EN_FORMAT, b?: EN_FORMAT) {
         if (Array.isArray(a)) {
             for (const image of a) {
                 const desc = image.texture.getDesc();
@@ -31,6 +31,9 @@ export class RenderPassInfo {
             }
         } else {
             this.rtFormats.push(a);
+            if (b) {
+                this.dsFormat = b;
+            }
         }
     }
 }

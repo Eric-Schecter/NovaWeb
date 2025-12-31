@@ -2,6 +2,7 @@ import { GraphicsDevice, Pipeline, BlendState, DepthStencilState, EN_BLEND, EN_B
 import { GPUBufferDesc, WGPUBuffer } from 'graphics/src/core/resources';
 import { Accessor, WebIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { mat4, vec3 } from 'gl-matrix';
 
 export class SceneRenderer {
     private _pipeline?: Pipeline;
@@ -10,14 +11,25 @@ export class SceneRenderer {
 
     private _indexBuffer: WGPUBuffer;
 
-    private _uniformBuffer: WGPUBuffer;
+    private _colorBuffer: WGPUBuffer;
+
+    private _viewProjMatrixBuffer: WGPUBuffer;
+
+    private _modelMatrixBuffer: WGPUBuffer;
 
     private _needUpdate = true;
 
     public constructor(private _graphicsDevie: GraphicsDevice) {
         this._setupPipeline();
         this._loadModel();
-        this._setupUniformBuffer();
+        this._colorBuffer = this._setupUniformBuffer([1.0, 0.0, 0.0, 1.0], 'color buffer');
+
+        const viewMatrix = mat4.lookAt(mat4.create(), vec3.fromValues(1, 1, 1), vec3.fromValues(0, 0, 0), vec3.fromValues(0.0, 0.0, 1.0));
+        const projMatrix = mat4.perspective(mat4.create(), 1.4, 640.0 / 480.0, 0.1, 1000.0);
+
+        this._viewProjMatrixBuffer = this._setupUniformBuffer(Array.from(mat4.mul(mat4.create(), projMatrix, viewMatrix)), 'view proj matrix');
+        const m4 = mat4.create();
+        this._modelMatrixBuffer = this._setupUniformBuffer(Array.from(m4), 'model matrix');
 
         const observer = new ResizeObserver(entries => {
             const { limits: { maxTextureDimension2D } } = this._graphicsDevie;
@@ -35,14 +47,16 @@ export class SceneRenderer {
 
     public render(): void {
         if (this._needUpdate) {
-            if (this._pipeline && this._vertexBuffers.length && this._indexBuffer && this._uniformBuffer) {
+            if (this._pipeline && this._vertexBuffers.length && this._indexBuffer) {
                 const cmd = this._graphicsDevie.beginCommand('cmd');
                 this._graphicsDevie.beginEvent(cmd, 'render');
                 this._graphicsDevie.beginRenderPass(cmd);
                 this._graphicsDevie.bindPipeline(cmd, this._pipeline);
                 this._graphicsDevie.bindVertexBuffers(cmd, this._vertexBuffers, 0);
                 this._graphicsDevie.bindIndexBuffer(cmd, this._indexBuffer, EN_INDEX_BUFFER_FORMAT.UINT32, 0);
-                this._graphicsDevie.bindResource(cmd, this._uniformBuffer, 0, 0);
+                this._graphicsDevie.bindResource(cmd, this._viewProjMatrixBuffer, 0, 0);
+                this._graphicsDevie.bindResource(cmd, this._modelMatrixBuffer, 1, 0);
+                this._graphicsDevie.bindResource(cmd, this._colorBuffer, 2, 0);
                 this._graphicsDevie.drawIndexed(cmd, this._indexBuffer.getDesc().count);
                 this._graphicsDevie.endRenderPass(cmd);
                 this._graphicsDevie.endEvent(cmd);
@@ -58,18 +72,18 @@ export class SceneRenderer {
         this._indexBuffer.destroy();
     }
 
-    private _setupUniformBuffer() {
-        const color = new Float32Array([1.0, 0.0, 0.0, 1.0]);
+    private _setupUniformBuffer(data: number[], name: string) {
+        const color = new Float32Array(data);
         const desc: GPUBufferDesc = {
-            size: 16,
-            name: 'color buffer',
+            size: color.byteLength,
+            name,
             usage: EN_USAGE.DEFAULT,
             bindFlags: EN_BIND_FLAG.CONSTANT_BUFFER,
             miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
             stride: 0,
             count: color.byteLength / Float32Array.BYTES_PER_ELEMENT,
         }
-        this._uniformBuffer = this._graphicsDevie.createBuffer(desc, color);
+        return this._graphicsDevie.createBuffer(desc, color);
     }
 
     private async _setupPipeline() {
@@ -113,8 +127,8 @@ export class SceneRenderer {
             depthEnable: true,
             stencilEnable: false,
             depthBoundsTestEnable: false,
-            depthWriteMask: EN_DEPTH_WRITE_MASK.ZERO,
-            depthFunc: EN_COMPARISION_FUNC.EQUAL,
+            depthWriteMask: EN_DEPTH_WRITE_MASK.ALL,
+            depthFunc: EN_COMPARISION_FUNC.LESS,
             stencilReadMask: 0,
             stencilWriteMask: 0xff,
             frontFace: {
