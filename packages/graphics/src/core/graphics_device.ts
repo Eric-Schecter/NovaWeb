@@ -208,13 +208,14 @@ export class GraphicsDevice implements IGraphicsDevice {
                 r: 0.2, g: 0.2, b: 0.2, a: 1
             }
             const depthClearValue = 1;
+            const stencilClearValue = 0;
             const { width, height } = this._context.canvas;
 
             if (!this._depthTexture || this._depthTexture.width !== width || this._depthTexture.height !== height) {
                 this._depthTexture?.destroy();
                 this._depthTexture = this._device.createTexture({
                     size: [width, height],
-                    format: 'depth24plus',
+                    format: 'depth24plus-stencil8',
                     usage: GPUTextureUsage.RENDER_ATTACHMENT,
                 });
             }
@@ -232,6 +233,9 @@ export class GraphicsDevice implements IGraphicsDevice {
                     depthClearValue,
                     depthLoadOp: 'clear',
                     depthStoreOp: 'store',
+                    stencilClearValue,
+                    stencilLoadOp: 'clear',
+                    stencilStoreOp: 'store'
                 }
             };
 
