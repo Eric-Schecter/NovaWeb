@@ -37,7 +37,7 @@ export type PipelineDesc = {
     name: string;
 };
 
-export class Pipeline {
+export class GraphicsPipeline {
     private _pipeline?: GPURenderPipeline;
 
     private _pipelineInfo: GPURenderPipelineDescriptor;
@@ -62,16 +62,6 @@ export class Pipeline {
             },
         };
 
-        // not enable multisample for now
-        // {
-        //    wgpu::MultisampleState multisampleState{};
-        //    multisampleState.alphaToCoverageEnabled = ;
-        //    multisampleState.count                  = ;
-        //    multisampleState.mask                   = ;
-
-        //    m_pipelineInfo.multisample = multisampleState;
-        // }
-
         this._pipelineInfo.primitive = {
             topology: convertTopology(topology),
             frontFace: frontCounterClockwise ? 'ccw' : 'cw',
@@ -95,7 +85,7 @@ export class Pipeline {
     public createPipeline(renderPassInfo: RenderPassInfo, device: GPUDevice): void {
         // blend attachments
         const colorTargets: GPUColorTargetState[] = [];
-        const { rtFormats, dsFormat } = renderPassInfo;
+        const { rtFormats, dsFormat, sampleCount } = renderPassInfo;
         const {
             bs: { independentBlendEnable, renderTarget },
             ps,
@@ -161,6 +151,15 @@ export class Pipeline {
 
         if (dsFormat != EN_FORMAT.UNKNOWN) {
             this._pipelineInfo.depthStencil = this._setupDepthStencilInfo(dsFormat);
+        }
+
+        if (sampleCount > 1 && this._desc.rs.multisampleEnable) {
+            const multisampleState: GPUMultisampleState = {};
+            // multisampleState.alphaToCoverageEnabled = ;
+            multisampleState.count = sampleCount;
+            // multisampleState.mask = ;
+
+            this._pipelineInfo.multisample = multisampleState;
         }
 
         this._pipeline = device.createRenderPipeline(this._pipelineInfo);

@@ -1,11 +1,20 @@
-import { GraphicsDevice, Pipeline, BlendState, DepthStencilState, EN_BLEND, EN_BLEND_OP, EN_COLOR_WRITE, EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE, EN_PRIMITIVE_TOPOLOGY, EN_STENCIL_OP, RasterizerState, InputLayout, EN_FORMAT, EN_INPUT_CLASSIFICATION, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_USAGE, EN_INDEX_BUFFER_FORMAT } from 'graphics';
-import { GPUBufferDesc, WGPUBuffer } from 'graphics/src/core/resources';
+import {
+    GraphicsDevice, GraphicsPipeline, BlendState, DepthStencilState, EN_BLEND, EN_BLEND_OP,
+    EN_COLOR_WRITE, EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE,
+    EN_PRIMITIVE_TOPOLOGY, EN_STENCIL_OP, RasterizerState, InputLayout, EN_FORMAT,
+    EN_INPUT_CLASSIFICATION, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_USAGE,
+    EN_INDEX_BUFFER_FORMAT, convertFormatFromWGPU, EN_RESOURCE_STATE, EN_COMPONENT_SWIZZLE,
+    GPUBufferDesc, WGPUBuffer, WGPUTexture, EN_TEX_TYPE, RenderPassImage
+} from 'graphics';
 import { Accessor, WebIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { mat4, vec3 } from 'gl-matrix';
+import { mat4, vec3, vec4 } from 'gl-matrix';
+import { EN_LOAD_OP } from 'graphics/src/core/renderpass_image';
 
 export class SceneRenderer {
-    private _pipeline?: Pipeline;
+    private _pipeline?: GraphicsPipeline;
+
+    // private _pipelineFullScreen?: GraphicsPipeline;
 
     private _vertexBuffers: WGPUBuffer[] = [];
 
@@ -19,9 +28,16 @@ export class SceneRenderer {
 
     private _needUpdate = true;
 
+    private _colorTexture: WGPUTexture;
+
+    private _depthStencilTexture: WGPUTexture;
+
+    private _textures: WGPUTexture[] = [];
+
     public constructor(private _graphicsDevie: GraphicsDevice) {
         this._setupPipeline();
         this._loadModel();
+        this._createMSAATextures();
         this._colorBuffer = this._setupUniformBuffer([1.0, 0.0, 0.0, 1.0], 'color buffer');
 
         const viewMatrix = mat4.lookAt(mat4.create(), vec3.fromValues(1, 1, 1), vec3.fromValues(0, 0, 0), vec3.fromValues(0.0, 0.0, 1.0));
@@ -40,6 +56,11 @@ export class SceneRenderer {
                 canvas.width = Math.max(1, Math.min(width, maxTextureDimension2D));
                 canvas.height = Math.max(1, Math.min(height, maxTextureDimension2D));
             }
+            const canvas = entries[0].target as HTMLCanvasElement;
+            this._textures.forEach(texture => {
+                texture.resize(canvas.width, canvas.height);
+            })
+
             this._needUpdate = true;
         });
         observer.observe(this._graphicsDevie.canvas);
@@ -48,9 +69,13 @@ export class SceneRenderer {
     public render(): void {
         if (this._needUpdate) {
             if (this._pipeline && this._vertexBuffers.length && this._indexBuffer) {
+
                 const cmd = this._graphicsDevie.beginCommand('cmd');
-                this._graphicsDevie.beginEvent(cmd, 'render');
-                this._graphicsDevie.beginRenderPass(cmd);
+                this._graphicsDevie.beginEvent(cmd, 'render mesh');
+                this._graphicsDevie.beginRenderPassSC(cmd,
+                    RenderPassImage.renderTarget(this._colorTexture, EN_LOAD_OP.CLEAR),
+                    RenderPassImage.depthStencil(this._depthStencilTexture, EN_LOAD_OP.CLEAR)
+                );
                 this._graphicsDevie.bindPipeline(cmd, this._pipeline);
                 this._graphicsDevie.bindVertexBuffers(cmd, this._vertexBuffers, 0);
                 this._graphicsDevie.bindIndexBuffer(cmd, this._indexBuffer, EN_INDEX_BUFFER_FORMAT.UINT32, 0);
@@ -87,7 +112,7 @@ export class SceneRenderer {
     }
 
     private async _setupPipeline() {
-        // const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/fullscreen_vs.wgsl'), this._graphicsDevie.createShader('shaders/color_ps.wgsl')]);
+        // const [vsFullScreen, psFullScreen] = await Promise.all([this._graphicsDevie.createShader('shaders/fullscreen_vs.wgsl'), this._graphicsDevie.createShader('shaders/color_ps.wgsl')]);
         const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/mesh_vs.wgsl'), this._graphicsDevie.createShader('shaders/mesh_ps.wgsl')]);
 
         const il: InputLayout = {
@@ -152,7 +177,7 @@ export class SceneRenderer {
             depthBiasClamp: 0,
             slopeScaledDepthBias: 0,
             depthClipEnable: false, // not supported
-            multisampleEnable: false,
+            multisampleEnable: true,
             antialiasedLineEnable: false,
             conservativeRasterizationEnable: false,
             forcedSampleCount: 0,
@@ -191,12 +216,27 @@ export class SceneRenderer {
             sampleMask: 0xFFFFFFFF,
             name: 'color',
         })
+
+        // this._pipelineFullScreen = this._graphicsDevie.createPipeline({
+        //     vs: vsFullScreen,
+        //     ps: psFullScreen,
+        //     topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
+
+        //     bs,
+        //     rs,
+        //     dss,
+        //     patchControlPoints: 1,
+
+        //     sampleMask: 0xFFFFFFFF,
+        //     name: 'full screen',
+        // })
     }
 
     private async _loadModel() {
         const io = new WebIO().registerExtensions(ALL_EXTENSIONS);
         const document = await io.read('models/box/glTF/box.gltf');
         const meshes = document.getRoot().listMeshes();
+        console.log(meshes)
         meshes.forEach(mesh => {
             mesh.listPrimitives().forEach(primitive => {
                 const position = primitive.getAttribute('POSITION');
@@ -219,6 +259,54 @@ export class SceneRenderer {
                 this._indexBuffer = this.createIndexBuffer(indices);
             });
         });
+    }
+
+    private _createMSAATextures() {
+        const width = this._graphicsDevie.canvas.width;
+        const height = this._graphicsDevie.canvas.height;
+        const sampleCount = 4;
+
+        {
+            this._colorTexture = this._graphicsDevie.createTexture({
+                type: EN_TEX_TYPE.TEXTURE_2D,
+                width,
+                height,
+                depth: 1,
+                arraySize: 1,
+                mipLevels: 1,
+                usage: EN_USAGE.DEFAULT,
+                format: convertFormatFromWGPU(navigator.gpu.getPreferredCanvasFormat()),
+                sampleCount,
+                bindFlags: EN_BIND_FLAG.RENDER_TARGET,
+                miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
+                clear: { color: vec4.fromValues(0.2, 0.2, 0.2, 0.2) },
+                layout: EN_RESOURCE_STATE.RENDERTARGET,
+                swizzle: { r: EN_COMPONENT_SWIZZLE.ONE, g: EN_COMPONENT_SWIZZLE.ONE, b: EN_COMPONENT_SWIZZLE.ONE, a: EN_COMPONENT_SWIZZLE.ONE },
+                name: 'color render target'
+            });
+        }
+
+        {
+            this._depthStencilTexture = this._graphicsDevie.createTexture({
+                type: EN_TEX_TYPE.TEXTURE_2D,
+                width,
+                height,
+                depth: 1,
+                arraySize: 1,
+                mipLevels: 1,
+                usage: EN_USAGE.DEFAULT,
+                format: EN_FORMAT.D24_UNORM_S8_UINT,
+                sampleCount,
+                bindFlags: EN_BIND_FLAG.RENDER_TARGET,
+                miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
+                clear: { depth: 1, stencil: 0 },
+                layout: EN_RESOURCE_STATE.RENDERTARGET,
+                swizzle: { r: EN_COMPONENT_SWIZZLE.ONE, g: EN_COMPONENT_SWIZZLE.ONE, b: EN_COMPONENT_SWIZZLE.ONE, a: EN_COMPONENT_SWIZZLE.ONE },
+                name: 'depth stencil render target'
+            });
+        }
+
+        this._textures.push(this._colorTexture, this._depthStencilTexture);
     }
 
     private createVertexBuffer(data: Accessor): WGPUBuffer {

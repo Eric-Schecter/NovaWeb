@@ -10,9 +10,9 @@ import {
     Viewport,
 } from './graphics';
 
-import { Pipeline, PipelineDesc } from './pipeline';
+import { GraphicsPipeline, PipelineDesc } from './graphics_pipeline';
 import { RenderPassInfo } from './renderpass_info';
-import { WGPUBuffer, Shader, Texture, Sampler, SamplerDesc, TextureDesc, GPUBufferDesc } from './resources';
+import { WGPUBuffer, Shader, WGPUTexture, Sampler, SamplerDesc, TextureDesc, GPUBufferDesc } from './resources';
 import { ComputePipeline } from './compute_pipeline';
 import { RenderCommandBuffer } from './render_command_buffer';
 import { RenderPassImage } from './renderpass_image';
@@ -22,13 +22,13 @@ export interface IGraphicsDevice {
 
     createBuffer(desc: GPUBufferDesc, data: GPUAllowSharedBufferSource): WGPUBuffer;
 
-    createTexture(desc: TextureDesc, data: SubresourceData[]): Texture;
+    createTexture(desc: TextureDesc, data: SubresourceData[]): WGPUTexture;
 
     createShader(filePath: string): Promise<Shader>;
 
     createSampler(desc: SamplerDesc): Sampler;
 
-    createPipeline(desc: PipelineDesc, renderPassInfo?: RenderPassInfo): Pipeline;
+    createPipeline(desc: PipelineDesc, renderPassInfo?: RenderPassInfo): GraphicsPipeline;
 
     createComputePipeline(shader: Shader): ComputePipeline;
 
@@ -46,9 +46,9 @@ export interface IGraphicsDevice {
 
     bindScissorRects(cmd: RenderCommandBuffer, rect: Rect): void;
 
-    bindResource(cmd: RenderCommandBuffer, resource: Texture | WGPUBuffer, slot: number, subresource: number): void;
+    bindResource(cmd: RenderCommandBuffer, resource: WGPUTexture | WGPUBuffer, slot: number, subresource: number): void;
 
-    bindUAV(cmd: RenderCommandBuffer, resource: Texture | WGPUBuffer, slot: number, subresource: number): void;
+    bindUAV(cmd: RenderCommandBuffer, resource: WGPUTexture | WGPUBuffer, slot: number, subresource: number): void;
 
     bindSampler(cmd: RenderCommandBuffer, sampler: Sampler, slot: number): void;
 
@@ -62,7 +62,7 @@ export interface IGraphicsDevice {
 
     //   BindBlendFactor(float r, float g, float b, float a, std::shared_ptr<RenderCommandBuffer>
     //  cmd) ;
-    bindPipeline(cmd: RenderCommandBuffer, pipeline: Pipeline): void;
+    bindPipeline(cmd: RenderCommandBuffer, pipeline: GraphicsPipeline): void;
 
     bindComputePipeline(cmd: RenderCommandBuffer, pipeline: ComputePipeline): void;
 
@@ -110,11 +110,11 @@ export interface IGraphicsDevice {
     dispatchIndirect(cmd: RenderCommandBuffer, args: WGPUBuffer, args_offset: number): void;
 
     // todo: support buffer and texture data transfer?
-    copyResource(cmd: RenderCommandBuffer, src: Texture, dst: Texture): void;
+    copyResource(cmd: RenderCommandBuffer, src: WGPUTexture, dst: WGPUTexture): void;
 
     copyBuffer(cmd: RenderCommandBuffer, dst: WGPUBuffer, dstOffset: number, src: WGPUBuffer, srcOffset: number, size: number): void;
 
-    clearUAV(cmd: RenderCommandBuffer, resource: Texture | WGPUBuffer, value: number, subresource: number): void;
+    clearUAV(cmd: RenderCommandBuffer, resource: WGPUTexture | WGPUBuffer, value: number, subresource: number): void;
 
     beginEvent(cmd: RenderCommandBuffer, name: string): void;
 

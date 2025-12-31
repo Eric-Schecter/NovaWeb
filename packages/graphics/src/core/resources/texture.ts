@@ -72,16 +72,18 @@ function getImageUsage(bindFlags: EN_BIND_FLAG): GPUTextureUsageFlags {
     return usage;
 }
 
-export class Texture extends GPUResource {
+export class WGPUTexture extends GPUResource {
     private _resource: GPUTexture;
 
-    public constructor(private _desc: TextureDesc, data: SubresourceData[], device: GPUDevice) {
+    private _texDesc: GPUTextureDescriptor;
+
+    public constructor(private _desc: TextureDesc, data: SubresourceData[], private _device: GPUDevice) {
         super();
         this.type = EN_TYPE.TEXTURE;
 
         const { name, width, height, depth, arraySize, format, bindFlags, mipLevels, sampleCount, type, usage } = this._desc;
 
-        const textureDesc: GPUTextureDescriptor = {
+        this._texDesc = {
             label: name,
             size: { width, height, depthOrArrayLayers: depth * arraySize },
             format: convertFormatToWGPU(format),
@@ -92,31 +94,31 @@ export class Texture extends GPUResource {
 
         switch (type) {
             case EN_TEX_TYPE.TEXTURE_1D:
-                textureDesc.dimension = '1d';
-                (textureDesc.size as GPUExtent3DDictStrict).depthOrArrayLayers = 1;
+                this._texDesc.dimension = '1d';
+                (this._texDesc.size as GPUExtent3DDictStrict).depthOrArrayLayers = 1;
                 break;
             case EN_TEX_TYPE.TEXTURE_2D:
-                textureDesc.dimension = '2d';
-                (textureDesc.size as GPUExtent3DDictStrict).depthOrArrayLayers = arraySize;
+                this._texDesc.dimension = '2d';
+                (this._texDesc.size as GPUExtent3DDictStrict).depthOrArrayLayers = arraySize;
                 break;
             case EN_TEX_TYPE.TEXTURE_3D:
-                textureDesc.dimension = '3d';
-                (textureDesc.size as GPUExtent3DDictStrict).depthOrArrayLayers = depth;
+                this._texDesc.dimension = '3d';
+                (this._texDesc.size as GPUExtent3DDictStrict).depthOrArrayLayers = depth;
                 break;
             default:
-                textureDesc.dimension = '2d';
+                this._texDesc.dimension = '2d';
                 break;
         }
 
         if (usage === EN_USAGE.READBACK || usage === EN_USAGE.UPLOAD) {
             throw new Error('not implemented');
         } else {
-            this._resource = device.createTexture(textureDesc);
+            this._resource = this._device.createTexture(this._texDesc);
         }
 
         // copy buffer to image
         if (data.length > 0) {
-            this._createFromBuffer(data, device.queue);
+            this._createFromBuffer(data, this._device.queue);
         }
     }
 
@@ -126,6 +128,14 @@ export class Texture extends GPUResource {
 
     public getResource(): GPUTexture {
         return this._resource;
+    }
+
+    public resize(width: number, height: number): void {
+        this._resource.destroy();
+        this._desc.width = width;
+        this._desc.height = height;
+        this._texDesc.size = { width, height, depthOrArrayLayers: this._desc.depth * this._desc.arraySize };
+        this._resource = this._device.createTexture(this._texDesc);
     }
 
     public destroy(): void {

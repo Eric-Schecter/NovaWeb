@@ -1,4 +1,4 @@
-import { EN_USAGE, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_FORMAT } from '../graphics';
+import { EN_USAGE, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG } from '../graphics';
 import { GPUResource, EN_TYPE } from './resource';
 
 export type GPUBufferDesc = {

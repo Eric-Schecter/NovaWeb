@@ -1,33 +1,28 @@
+import { vec4 } from 'gl-matrix';
 import { ComputePipeline } from './compute_pipeline';
 import {
     EN_GRAPHICSDEVICE_CAPABILITY,
     SubresourceData,
-    // EN_SUBRESOURCE_TYPE,
     Viewport,
     Rect,
     EN_INDEX_BUFFER_FORMAT,
-    // EN_FORMAT,
-    // EN_IMAGE_ASPECT,
-    // Swizzle,
     EN_BIND_FLAG,
     EN_RESOURCE_MISC_FLAG,
     isFormatDepthSupport,
     isFormatStencilSupport,
     convertFormatFromWGPU,
-    // convertLoadOp,
-    // convertStoreOp,
+    convertLoadOp,
+    convertStoreOp,
 } from './graphics';
 import { IGraphicsDevice } from './i_graphics_device';
-import { PipelineDesc, Pipeline } from './pipeline';
+import { PipelineDesc, GraphicsPipeline } from './graphics_pipeline';
 import { RenderCommandBuffer } from './render_command_buffer';
 import {
-    // EN_LOAD_OP,
-    // EN_STORE_OP,
-    // EN_RENDERTARGET_TYPE,
+    EN_RENDERTARGET_TYPE,
     RenderPassImage
 } from './renderpass_image';
 import { RenderPassInfo } from './renderpass_info';
-import { WGPUBuffer, EN_TYPE, GPUBufferDesc, TextureDesc, Texture, Shader, SamplerDesc, Sampler, GPUResource } from './resources';
+import { WGPUBuffer, EN_TYPE, GPUBufferDesc, TextureDesc, WGPUTexture, Shader, SamplerDesc, Sampler, GPUResource } from './resources';
 
 export class GraphicsDevice implements IGraphicsDevice {
     private _debug = true;
@@ -35,8 +30,6 @@ export class GraphicsDevice implements IGraphicsDevice {
     private _shadersCached = new Map<string, Shader>();
 
     private _commandBuffers: RenderCommandBuffer[] = [];
-
-    private _depthTexture: GPUTexture;
 
     public limits: GPUSupportedLimits;
 
@@ -106,8 +99,8 @@ export class GraphicsDevice implements IGraphicsDevice {
         return buffer;
     }
 
-    public createTexture(desc: TextureDesc, data: SubresourceData[]): Texture {
-        const texture = new Texture(desc, data, this._device);
+    public createTexture(desc: TextureDesc, data: SubresourceData[] = []): WGPUTexture {
+        const texture = new WGPUTexture(desc, data, this._device);
 
         // if (!HasFlag(desc.misc_flags, ResourceMiscFlag:: NO_DEFAULT_DESCRIPTORS)) {
         //     if (HasFlag(desc.bind_flags, BindFlag:: RENDER_TARGET)) {
@@ -144,8 +137,8 @@ export class GraphicsDevice implements IGraphicsDevice {
         return sampler;
     }
 
-    public createPipeline(desc: PipelineDesc, renderPassInfo?: RenderPassInfo): Pipeline {
-        const pipeline = new Pipeline(desc, this._device, renderPassInfo);
+    public createPipeline(desc: PipelineDesc, renderPassInfo?: RenderPassInfo): GraphicsPipeline {
+        const pipeline = new GraphicsPipeline(desc, this._device, renderPassInfo);
 
         // todo: cached
 
@@ -198,115 +191,146 @@ export class GraphicsDevice implements IGraphicsDevice {
         this._commandBuffers = [];
     }
 
-    public beginRenderPass(renderCommandBuffer: RenderCommandBuffer, renderpassImages: RenderPassImage[] = []): void {
-        if (renderpassImages.length === 0) {
-            const swapchainTexture = this._context.getCurrentTexture();
-            const swapchainView = swapchainTexture.createView()
+    public beginRenderPassSC(renderCommandBuffer: RenderCommandBuffer, colorImage?: RenderPassImage, depthImage?: RenderPassImage): void {
+        const swapchainTexture = this._context.getCurrentTexture();
+        const swapchainView = swapchainTexture.createView()
 
-            // todo: configure
-            const clearValue = {
-                r: 0.2, g: 0.2, b: 0.2, a: 1
-            }
-            const depthClearValue = 1;
-            const stencilClearValue = 0;
-            const { width, height } = this._context.canvas;
-
-            if (!this._depthTexture || this._depthTexture.width !== width || this._depthTexture.height !== height) {
-                this._depthTexture?.destroy();
-                this._depthTexture = this._device.createTexture({
-                    size: [width, height],
-                    format: 'depth24plus-stencil8',
-                    usage: GPUTextureUsage.RENDER_ATTACHMENT,
-                });
-            }
-
-            const renderPassDesc: GPURenderPassDescriptor = {
-                label: 'renderPass',
-                colorAttachments: [{
-                    view: swapchainView,
-                    loadOp: 'clear',
-                    storeOp: 'store',
-                    clearValue
-                }],
-                depthStencilAttachment: { // todo: how to judge not enable
-                    view: this._depthTexture.createView(),
-                    depthClearValue,
-                    depthLoadOp: 'clear',
-                    depthStoreOp: 'store',
-                    stencilClearValue,
-                    stencilLoadOp: 'clear',
-                    stencilStoreOp: 'store'
-                }
-            };
-
-            const renderPassEncoder = renderCommandBuffer.commandEncoder.beginRenderPass(renderPassDesc);
-
-            renderPassEncoder.setViewport(0, 0, width, height, 0, 1);
-            renderPassEncoder.setScissorRect(0, 0, width, height);
-
-            renderCommandBuffer.renderPassEncoder = renderPassEncoder;
-
-            renderCommandBuffer.renderPassInfo = new RenderPassInfo(convertFormatFromWGPU(navigator.gpu.getPreferredCanvasFormat()), convertFormatFromWGPU(this._depthTexture.format));
-
-        } else {
-            const colorAttachments: GPURenderPassColorAttachment[] = [];
-            let depthStencilAttachment: GPURenderPassDepthStencilAttachment | undefined;
-
-            // for (const renderpassImage of renderpassImages) {
-            //     const { texture, subresource, type, loadop, storeop } = renderpassImage;
-            //     const { clear, format } = texture.getDesc();
-
-            //     switch (type) {
-            //         case EN_RENDERTARGET_TYPE.RENDERTARGET: {
-            //             const view = subresource < 0 ? texture.RTV.ImageView
-            //                 : texture.subresourcesRTV[subresource].ImageView;
-
-            //             const colorAttachment: GPURenderPassColorAttachment = {
-            //                 view,
-            //                 loadOp: convertLoadOp(loadop),
-            //                 storeop: convertStoreOp(storeop),
-            //                 clearValue: {
-            //                     r: clear.value
-            //                 }
-            //             };
-
-            //             colorAttachments.push(colorAttachment);
-            //             break;
-            //         }
-            //         case EN_RENDERTARGET_TYPE.DEPTH_STENCIL: {
-            //             const view = subresource < 0 ? texture.DSV.ImageView
-            //                 : texture.subresourcesDSV[subresource].ImageView;
-            //             depthStencilAttachment = {
-            //                 view,
-            //                 depthLoadOp: convertLoadOp(loadop),
-            //                 depthStoreOp: convertStoreOp(storeop),
-            //                 depthClearValue: {
-            //                     clear.depth_stencil.depth
-            //                 }
-            //             }
-
-            //             if (isFormatStencilSupport(format)) {
-            //                 depthStencilAttachment.stencilLoadOp = convertLoadOp(loadop);
-            //                 depthStencilAttachment.stencilStoreOp = convertStoreOp(storeop);
-            //                 depthStencilAttachment.stencilClearValue = clear.depth_stencil.stencil;
-            //             }
-
-            //             break;
-            //         }
-            //         default: {
-            //             console.error('not supported');
-            //             break;
-            //         }
-            //     }
-            // }
-
-            const renderPassDesc: GPURenderPassDescriptor = {
-                colorAttachments,
-            }
-            renderPassDesc.depthStencilAttachment = depthStencilAttachment;
-
-            renderCommandBuffer.commandEncoder.beginRenderPass(renderPassDesc);
+        // todo: configure
+        const clearValue = {
+            r: 0.2, g: 0.2, b: 0.2, a: 1
         }
+        const { width, height } = this._context.canvas;
+
+        const colorAttachments: GPURenderPassColorAttachment[] = [];
+        if (colorImage) {
+            colorAttachments.push({
+                view: colorImage.texture.getResource().createView(),
+                resolveTarget: swapchainView,
+                loadOp: 'clear',
+                storeOp: 'store',
+                clearValue,
+            })
+        } else {
+            colorAttachments.push({
+                view: swapchainView,
+                loadOp: 'clear',
+                storeOp: 'store',
+                clearValue,
+            })
+        }
+
+        const renderPassDesc: GPURenderPassDescriptor = {
+            label: 'renderPass',
+            colorAttachments,
+        };
+
+        if (depthImage) {
+            const view = depthImage.texture.getResource();
+            const { texture, loadop, storeop } = depthImage;
+            const { clear, format } = texture.getDesc();
+            renderPassDesc.depthStencilAttachment = {
+                view,
+                depthLoadOp: convertLoadOp(loadop),
+                depthStoreOp: convertStoreOp(storeop),
+                depthClearValue: clear.depth,
+            }
+
+            if (isFormatStencilSupport(format)) {
+                renderPassDesc.depthStencilAttachment.stencilLoadOp = convertLoadOp(loadop);
+                renderPassDesc.depthStencilAttachment.stencilStoreOp = convertStoreOp(storeop);
+                renderPassDesc.depthStencilAttachment.stencilClearValue = clear.stencil;
+            }
+        }
+
+        const renderPassEncoder = renderCommandBuffer.commandEncoder.beginRenderPass(renderPassDesc);
+
+        renderPassEncoder.setViewport(0, 0, width, height, 0, 1);
+        renderPassEncoder.setScissorRect(0, 0, width, height);
+
+        renderCommandBuffer.renderPassEncoder = renderPassEncoder;
+
+        if (depthImage) {
+            renderCommandBuffer.renderPassInfo = new RenderPassInfo(convertFormatFromWGPU(navigator.gpu.getPreferredCanvasFormat()), depthImage.texture.getDesc().format);
+        } else {
+            renderCommandBuffer.renderPassInfo = new RenderPassInfo(convertFormatFromWGPU(navigator.gpu.getPreferredCanvasFormat()));
+        }
+
+        if (colorImage) {
+            renderCommandBuffer.renderPassInfo.sampleCount = colorImage.texture.getDesc().sampleCount;
+        }
+    }
+
+    public beginRenderPass(renderCommandBuffer: RenderCommandBuffer, renderpassImages: RenderPassImage[]): void {
+        const colorAttachments: GPURenderPassColorAttachment[] = [];
+        let depthStencilAttachment: GPURenderPassDepthStencilAttachment | undefined;
+
+        for (const renderpassImage of renderpassImages) {
+            const { texture, type, loadop, storeop } = renderpassImage;
+            const { clear, format } = texture.getDesc();
+
+            switch (type) {
+                case EN_RENDERTARGET_TYPE.RENDERTARGET: {
+                    // todo
+                    // const view = subresource < 0 ? texture.RTV.ImageView
+                    //     : texture.subresourcesRTV[subresource].ImageView;
+                    const view = texture.getResource();
+
+                    const color = clear.color || vec4.fromValues(0, 0, 0, 1);
+
+                    const colorAttachment: GPURenderPassColorAttachment = {
+                        view,
+                        loadOp: convertLoadOp(loadop),
+                        storeOp: convertStoreOp(storeop),
+                        clearValue: {
+                            r: color[0],
+                            g: color[1],
+                            b: color[2],
+                            a: color[3],
+                        }
+                    };
+
+                    colorAttachments.push(colorAttachment);
+                    break;
+                }
+                case EN_RENDERTARGET_TYPE.DEPTH_STENCIL: {
+                    // const view = subresource < 0 ? texture.DSV.ImageView
+                    //     : texture.subresourcesDSV[subresource].ImageView;
+                    const view = texture.getResource();
+                    depthStencilAttachment = {
+                        view,
+                        depthLoadOp: convertLoadOp(loadop),
+                        depthStoreOp: convertStoreOp(storeop),
+                        depthClearValue: clear.depth,
+                    }
+
+                    if (isFormatStencilSupport(format)) {
+                        depthStencilAttachment.stencilLoadOp = convertLoadOp(loadop);
+                        depthStencilAttachment.stencilStoreOp = convertStoreOp(storeop);
+                        depthStencilAttachment.stencilClearValue = clear.stencil;
+                    }
+
+                    break;
+                }
+                default: {
+                    console.error('not supported');
+                    break;
+                }
+            }
+        }
+
+        const renderPassDesc: GPURenderPassDescriptor = {
+            colorAttachments,
+        }
+        renderPassDesc.depthStencilAttachment = depthStencilAttachment;
+
+        const renderPassEncoder = renderCommandBuffer.commandEncoder.beginRenderPass(renderPassDesc);
+
+        // renderPassEncoder.setViewport(0, 0, width, height, 0, 1);
+        // renderPassEncoder.setScissorRect(0, 0, width, height);
+
+        renderCommandBuffer.renderPassEncoder = renderPassEncoder;
+
+        renderCommandBuffer.renderPassInfo = new RenderPassInfo(renderpassImages);
     }
 
     public endRenderPass(cmd: RenderCommandBuffer): void {
@@ -391,7 +415,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         cmd.renderPassEncoder.setStencilReference(value);
     }
 
-    public bindPipeline(cmd: RenderCommandBuffer, pipeline: Pipeline): void {
+    public bindPipeline(cmd: RenderCommandBuffer, pipeline: GraphicsPipeline): void {
         if (cmd.graphicsPipeline == pipeline) {
             return;
         }
@@ -485,7 +509,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         cmd.computePassEncoder.dispatchWorkgroupsIndirect(args.getResource(), args_offset);
     }
 
-    public copyResource(cmd: RenderCommandBuffer, src: Texture, dst: Texture): void {
+    public copyResource(cmd: RenderCommandBuffer, src: WGPUTexture, dst: WGPUTexture): void {
         const src_desc = src.getDesc();
         const dst_desc = dst.getDesc();
 
@@ -530,7 +554,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         cmd.commandEncoder.copyBufferToBuffer(src.getResource(), srcOffset, dst.getResource(), dstOffset, size);
     }
 
-    public clearUAV(cmd: RenderCommandBuffer, resource: Texture | WGPUBuffer, value: number): void {
+    public clearUAV(cmd: RenderCommandBuffer, resource: WGPUTexture | WGPUBuffer, value: number): void {
         if (resource.type === EN_TYPE.BUFFER) {
             const buffer = resource as WGPUBuffer;
             const bufferSize = buffer.getDesc().size;
@@ -547,7 +571,7 @@ export class GraphicsDevice implements IGraphicsDevice {
 
             cmd.commandEncoder.copyBufferToBuffer(zeroBuffer, 0, buffer.getResource(), 0, bufferSize);
         } else if (resource.type === EN_TYPE.TEXTURE) {
-            const texture = resource as Texture;
+            const texture = resource as WGPUTexture;
 
             const view = texture.getResource().createView();
 

@@ -1,5 +1,5 @@
 import { ComputePipeline } from './compute_pipeline';
-import { Pipeline } from './pipeline';
+import { GraphicsPipeline } from './graphics_pipeline';
 import { RenderPassInfo } from './renderpass_info';
 import { ResourceBinding } from './resouce_binding';
 
@@ -10,7 +10,7 @@ export class RenderCommandBuffer {
 
     public computePassEncoder: GPUComputePassEncoder;
 
-    public graphicsPipeline?: Pipeline;
+    public graphicsPipeline?: GraphicsPipeline;
 
     public computePipeline?: ComputePipeline;
 

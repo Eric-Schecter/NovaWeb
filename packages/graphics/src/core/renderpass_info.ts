@@ -34,6 +34,7 @@ export class RenderPassInfo {
             if (b) {
                 this.dsFormat = b;
             }
+
         }
     }
 }

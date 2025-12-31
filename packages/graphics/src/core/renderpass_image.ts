@@ -1,5 +1,5 @@
 import { EN_RESOURCE_STATE } from './graphics';
-import { Texture } from './resources';
+import { WGPUTexture } from './resources';
 
 export enum EN_RENDERTARGET_TYPE {
     RENDERTARGET,
@@ -29,7 +29,7 @@ export class RenderPassImage {
 
     loadop = EN_LOAD_OP.LOAD;
 
-    texture: Texture;
+    texture: WGPUTexture;
 
     subresource = -1;
 
@@ -44,7 +44,7 @@ export class RenderPassImage {
     depthResolveMode = EN_DEPTH_RESOLVE_MODE.MIN;
 
     public static renderTarget(
-        resource: Texture,
+        resource: WGPUTexture,
         load_op = EN_LOAD_OP.LOAD,
         store_op = EN_STORE_OP.STORE,
         layout_before = EN_RESOURCE_STATE.SHADER_RESOURCE,
@@ -64,7 +64,7 @@ export class RenderPassImage {
     }
 
     public static depthStencil(
-        resource: Texture,
+        resource: WGPUTexture,
         load_op = EN_LOAD_OP.LOAD,
         store_op = EN_STORE_OP.STORE,
         layout_before = EN_RESOURCE_STATE.DEPTHSTENCIL,

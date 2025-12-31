@@ -1,5 +1,5 @@
 import { RenderCommandBuffer } from "./render_command_buffer";
-import { EN_TYPE, GPUResource, Sampler, Texture, WGPUBuffer } from "./resources";
+import { EN_TYPE, GPUResource, Sampler, WGPUTexture, WGPUBuffer } from "./resources";
 
 class DescriptorBindingTable {
     CBV: WGPUBuffer[] = []; // uniform buffer
@@ -34,7 +34,7 @@ export class ResourceBinding {
                         }
                     });
                 } else if (resource.type === EN_TYPE.TEXTURE) {
-                    entries.push({ binding: i, resource: (resource as Texture).getResource() });
+                    entries.push({ binding: i, resource: (resource as WGPUTexture).getResource() });
                 } else {
                     throw new Error('not supported type');
                 }

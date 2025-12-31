@@ -195,7 +195,7 @@ export enum EN_COLOR_SPACE {
     HDR_LINEAR, // HDR color space (16 bits per channel)
 }
 
-export type ClearValue = { type: 'color'; value: vec4 } | { type: 'depth_stencil'; depth: number; stencil: number };
+export type ClearValue = { color?: vec4, depth?: number; stencil?: number };
 
 export enum EN_COMPONENT_SWIZZLE {
     R,
