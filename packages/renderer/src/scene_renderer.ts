@@ -10,6 +10,7 @@ import { Accessor, WebIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { mat4, vec3, vec4 } from 'gl-matrix';
 import { EN_LOAD_OP } from 'graphics/src/core/renderpass_image';
+import { ArcBallController } from './arcball_controller';
 
 export class SceneRenderer {
     private _pipeline?: GraphicsPipeline;
@@ -20,9 +21,9 @@ export class SceneRenderer {
 
     private _indexBuffer: WGPUBuffer;
 
-    private _colorBuffer: WGPUBuffer;
+    private _viewMatrixBuffer: WGPUBuffer;
 
-    private _viewProjMatrixBuffer: WGPUBuffer;
+    private _projMatrixBuffer: WGPUBuffer;
 
     private _modelMatrixBuffer: WGPUBuffer;
 
@@ -34,18 +35,23 @@ export class SceneRenderer {
 
     private _textures: WGPUTexture[] = [];
 
+    private _controller: ArcBallController;
+
+    private _projMatrix = mat4.create();
+
     public constructor(private _graphicsDevie: GraphicsDevice) {
         this._setupPipeline();
         this._loadModel();
         this._createMSAATextures();
-        this._colorBuffer = this._setupUniformBuffer([1.0, 0.0, 0.0, 1.0], 'color buffer');
 
-        const viewMatrix = mat4.lookAt(mat4.create(), vec3.fromValues(1, 1, 1), vec3.fromValues(0, 0, 0), vec3.fromValues(0.0, 0.0, 1.0));
-        const projMatrix = mat4.perspective(mat4.create(), 1.4, 640.0 / 480.0, 0.1, 1000.0);
+        const { width, height } = _graphicsDevie.canvas;
+        mat4.perspective(this._projMatrix, 45, width / height, 0.1, 1000.0);
 
-        this._viewProjMatrixBuffer = this._setupUniformBuffer(Array.from(mat4.mul(mat4.create(), projMatrix, viewMatrix)), 'view proj matrix');
-        const m4 = mat4.create();
-        this._modelMatrixBuffer = this._setupUniformBuffer(Array.from(m4), 'model matrix');
+        this._viewMatrixBuffer = this._setupUniformBuffer(Array.from(mat4.create()), 'view matrix');
+        this._projMatrixBuffer = this._setupUniformBuffer(Array.from(this._projMatrix), 'proj matrix');
+        this._modelMatrixBuffer = this._setupUniformBuffer(Array.from(mat4.create()), 'model matrix');
+
+        this._controller = new ArcBallController(_graphicsDevie.canvas);
 
         const observer = new ResizeObserver(entries => {
             const { limits: { maxTextureDimension2D } } = this._graphicsDevie;
@@ -57,9 +63,12 @@ export class SceneRenderer {
                 canvas.height = Math.max(1, Math.min(height, maxTextureDimension2D));
             }
             const canvas = entries[0].target as HTMLCanvasElement;
+            const { width, height } = canvas;
             this._textures.forEach(texture => {
-                texture.resize(canvas.width, canvas.height);
+                texture.resize(width, height);
             })
+            mat4.perspective(this._projMatrix, 45, width / height, 0.1, 1000.0);
+            this._projMatrixBuffer.update(new Float32Array(Array.from(this._projMatrix)));
 
             this._needUpdate = true;
         });
@@ -67,6 +76,11 @@ export class SceneRenderer {
     }
 
     public render(): void {
+        if (this._controller.needUpdate) {
+            const view = this._controller.getMatrix();
+            this._viewMatrixBuffer.update(new Float32Array(view));
+        }
+
         if (this._needUpdate) {
             if (this._pipeline && this._vertexBuffers.length && this._indexBuffer) {
 
@@ -79,9 +93,9 @@ export class SceneRenderer {
                 this._graphicsDevie.bindPipeline(cmd, this._pipeline);
                 this._graphicsDevie.bindVertexBuffers(cmd, this._vertexBuffers, 0);
                 this._graphicsDevie.bindIndexBuffer(cmd, this._indexBuffer, EN_INDEX_BUFFER_FORMAT.UINT32, 0);
-                this._graphicsDevie.bindResource(cmd, this._viewProjMatrixBuffer, 0, 0);
-                this._graphicsDevie.bindResource(cmd, this._modelMatrixBuffer, 1, 0);
-                this._graphicsDevie.bindResource(cmd, this._colorBuffer, 2, 0);
+                this._graphicsDevie.bindResource(cmd, this._viewMatrixBuffer, 0, 0);
+                this._graphicsDevie.bindResource(cmd, this._projMatrixBuffer, 1, 0);
+                this._graphicsDevie.bindResource(cmd, this._modelMatrixBuffer, 2, 0);
                 this._graphicsDevie.drawIndexed(cmd, this._indexBuffer.getDesc().count);
                 this._graphicsDevie.endRenderPass(cmd);
                 this._graphicsDevie.endEvent(cmd);
@@ -95,6 +109,7 @@ export class SceneRenderer {
     public destroy(): void {
         this._vertexBuffers.forEach(buffer => buffer.destroy());
         this._indexBuffer.destroy();
+        this._controller.destroy();
     }
 
     private _setupUniformBuffer(data: number[], name: string) {
