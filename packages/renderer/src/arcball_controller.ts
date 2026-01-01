@@ -1,11 +1,11 @@
 import { vec4, mat4, vec3, quat, vec2, mat3 } from "gl-matrix";
 
 export class ArcBallController {
-    private _up = vec3.fromValues(0.0, 0.0, 1.0);
+    private _up = vec3.fromValues(0, 1, 0);
 
     private _focus = vec3.fromValues(0, 0, 0);
 
-    private _pos = vec3.fromValues(2, 2, 2);
+    private _pos = vec3.fromValues(1.5, 1, 1.5);
 
     private _preMousePos = vec2.create();
 
