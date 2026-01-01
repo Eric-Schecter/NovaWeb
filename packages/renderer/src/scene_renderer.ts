@@ -10,7 +10,7 @@ import {
     EN_SAMPLER_BORDER_COLOR,
     SubresourceData
 } from 'graphics';
-import { Accessor, WebIO } from '@gltf-transform/core';
+import { Accessor, Texture, WebIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { mat4, vec4 } from 'gl-matrix';
 import { EN_LOAD_OP } from 'graphics/src/core/renderpass_image';
@@ -46,7 +46,12 @@ export class SceneRenderer {
 
     private _sampler: Sampler;
 
-    private _diffuseTexture: WGPUTexture;
+    private _diffuseTexture?: WGPUTexture;
+
+    private _normalTexture?: WGPUTexture;
+    private _occlusionTexture?: WGPUTexture;
+    private _emissiveTexture?: WGPUTexture;
+    private _metallicRoughnessTexture?: WGPUTexture;
 
     public constructor(private _graphicsDevie: GraphicsDevice) {
         this._setupPipeline();
@@ -109,7 +114,7 @@ export class SceneRenderer {
         this._modelMatrixBuffer.update(new Float32Array(this._modelMatrix));
 
         if (this._needUpdate) {
-            if (this._pipeline && this._vertexBuffers.length && this._indexBuffer && this._diffuseTexture) {
+            if (this._pipeline && this._vertexBuffers.length && this._indexBuffer && this._diffuseTexture && this._emissiveTexture && this._normalTexture) {
 
                 const cmd = this._graphicsDevie.beginCommand('cmd');
                 this._graphicsDevie.beginEvent(cmd, 'render mesh');
@@ -123,8 +128,12 @@ export class SceneRenderer {
                 this._graphicsDevie.bindResource(cmd, this._viewMatrixBuffer, 0);
                 this._graphicsDevie.bindResource(cmd, this._projMatrixBuffer, 1);
                 this._graphicsDevie.bindResource(cmd, this._modelMatrixBuffer, 2);
-                this._graphicsDevie.bindResource(cmd, this._diffuseTexture, 3);
-                this._graphicsDevie.bindSampler(cmd, this._sampler, 4);
+                this._graphicsDevie.bindSampler(cmd, this._sampler, 3);
+                this._graphicsDevie.bindResource(cmd, this._diffuseTexture, 4);
+                this._graphicsDevie.bindResource(cmd, this._emissiveTexture, 5);
+                // this._graphicsDevie.bindResource(cmd, this._normalTexture, 6);
+                // this._graphicsDevie.bindResource(cmd, this._diffuseTexture, 4);
+                // this._graphicsDevie.bindResource(cmd, this._diffuseTexture, 4);
                 this._graphicsDevie.drawIndexed(cmd, this._indexBuffer.getDesc().count);
                 this._graphicsDevie.endRenderPass(cmd);
                 this._graphicsDevie.endEvent(cmd);
@@ -295,48 +304,59 @@ export class SceneRenderer {
     //     return rgbaData;
     // }
 
+    private async _createTexture(texture: Texture | null) {
+        if (!texture) {
+            return;
+        }
+        const size = texture.getSize();
+        if (!size) {
+            throw new Error('get image size failed');
+        }
+        const desc: TextureDesc = {
+            type: EN_TEX_TYPE.TEXTURE_2D,
+            width: size[0],
+            height: size[1],
+            depth: 1,
+            arraySize: 1,
+            mipLevels: 1,
+            format: EN_FORMAT.R8G8B8A8_UNORM,
+            sampleCount: 1,
+            usage: EN_USAGE.DEFAULT,
+            bindFlags: EN_BIND_FLAG.SHADER_RESOURCE | EN_BIND_FLAG.RENDER_TARGET, // todo:remove render target
+            miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
+            clear: {},
+            layout: EN_RESOURCE_STATE.SHADER_RESOURCE,
+            swizzle: { r: EN_COMPONENT_SWIZZLE.ONE, g: EN_COMPONENT_SWIZZLE.ONE, b: EN_COMPONENT_SWIZZLE.ONE, a: EN_COMPONENT_SWIZZLE.ONE },
+            name: texture.getName(),
+        };
+
+        const imageData = texture.getImage() as Uint8Array<ArrayBuffer>;
+        const blob = new Blob([imageData], { type: texture.getMimeType() || 'image/png' });
+        const imageBitmap = await createImageBitmap(blob);
+
+        const data: SubresourceData = {
+            dataPtr: imageBitmap,
+            rowRitch: size[0],
+            slicePitch: 0
+        };
+        return this._graphicsDevie.createTexture(desc, [data]);
+    }
+
     private async _loadModel() {
         const io = new WebIO().registerExtensions(ALL_EXTENSIONS);
         const document = await io.read('models/DamagedHelmet/DamagedHelmet.gltf');
         const rootNode = document.getRoot();
         this._modelMatrix = rootNode.listNodes()[0].getMatrix();
 
-        let used = false;
-        rootNode.listTextures().forEach(async (material) => {
+        let used = false; // todo: one material for now
+        rootNode.listMaterials().forEach(async (material) => {
             if (used) { return }
             used = true;
-            const size = material.getSize();
-            if (!size) {
-                throw new Error('get image size failed');
-            }
-            const desc: TextureDesc = {
-                type: EN_TEX_TYPE.TEXTURE_2D,
-                width: size[0],
-                height: size[1],
-                depth: 1,
-                arraySize: 1,
-                mipLevels: 1,
-                format: EN_FORMAT.R8G8B8A8_UNORM,
-                sampleCount: 1,
-                usage: EN_USAGE.DEFAULT,
-                bindFlags: EN_BIND_FLAG.SHADER_RESOURCE | EN_BIND_FLAG.RENDER_TARGET, // todo:remove render target
-                miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
-                clear: {},
-                layout: EN_RESOURCE_STATE.SHADER_RESOURCE,
-                swizzle: { r: EN_COMPONENT_SWIZZLE.ONE, g: EN_COMPONENT_SWIZZLE.ONE, b: EN_COMPONENT_SWIZZLE.ONE, a: EN_COMPONENT_SWIZZLE.ONE },
-                name: material.getName(),
-            };
-
-            const imageData = material.getImage() as Uint8Array<ArrayBuffer>;
-            const blob = new Blob([imageData], { type: material.getMimeType() || 'image/png' });
-            const imageBitmap = await createImageBitmap(blob);
-
-            const data: SubresourceData = {
-                dataPtr: imageBitmap,
-                rowRitch: size[0],
-                slicePitch: 0
-            };
-            this._diffuseTexture = this._graphicsDevie.createTexture(desc, [data]);
+            this._diffuseTexture = await this._createTexture(material.getBaseColorTexture());
+            this._normalTexture = await this._createTexture(material.getNormalTexture());
+            this._occlusionTexture = await this._createTexture(material.getOcclusionTexture());
+            this._emissiveTexture = await this._createTexture(material.getEmissiveTexture());
+            this._metallicRoughnessTexture = await this._createTexture(material.getMetallicRoughnessTexture());
         })
 
         rootNode.listMeshes().forEach(mesh => {

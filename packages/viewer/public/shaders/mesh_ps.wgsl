@@ -1,5 +1,7 @@
-@group(0) @binding(3) var t_diffuse: texture_2d<f32>;
-@group(0) @binding(4) var s_diffuse: sampler;
+@group(0) @binding(3) var linearSampler: sampler;
+
+@group(0) @binding(4) var diffuseTexture: texture_2d<f32>;
+@group(0) @binding(5) var emissiveTexture: texture_2d<f32>;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -9,5 +11,9 @@ struct VertexOutput {
 
 @fragment
 fn main(input: VertexOutput) -> @location(0) vec4<f32> {
-    return textureSample(t_diffuse, s_diffuse, input.uv);
+    let diffuse = textureSample(diffuseTexture, linearSampler, input.uv);
+
+    let emissive = textureSample(emissiveTexture, linearSampler, input.uv);
+
+    return diffuse + emissive;
 }
