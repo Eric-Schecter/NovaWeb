@@ -100,7 +100,15 @@ export class GraphicsDevice implements IGraphicsDevice {
     }
 
     public createTexture(desc: TextureDesc, data: SubresourceData[] = []): WGPUTexture {
-        const texture = new WGPUTexture(desc, data, this._device);
+        const texture = new WGPUTexture(desc, this._device);
+
+        if (data.length > 0) {
+            this._device.queue.copyExternalImageToTexture(
+                { source: data[0].dataPtr },
+                { texture: texture.getResource() },
+                [desc.width, desc.height]
+            );
+        }
 
         // if (!HasFlag(desc.misc_flags, ResourceMiscFlag:: NO_DEFAULT_DESCRIPTORS)) {
         //     if (HasFlag(desc.bind_flags, BindFlag:: RENDER_TARGET)) {
@@ -353,7 +361,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         cmd.renderPassEncoder.setScissorRect(x, y, width, height);
     }
 
-    public bindResource(cmd: RenderCommandBuffer, resource: GPUResource, slot: number, subresource: number): void {
+    public bindResource(cmd: RenderCommandBuffer, resource: GPUResource, slot: number, subresource = -1): void {
         const binder = cmd.binder;
         if (binder.table.SRV[slot] != resource || binder.table.SRV_index[slot] != subresource) {
             binder.table.SRV[slot] = resource;
@@ -362,7 +370,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         }
     }
 
-    public bindUAV(cmd: RenderCommandBuffer, resource: GPUResource, slot: number, subresource: number): void {
+    public bindUAV(cmd: RenderCommandBuffer, resource: GPUResource, slot: number, subresource = -1): void {
         const binder = cmd.binder;
         if (binder.table.UAV[slot] != resource || binder.table.UAV_index[slot] != subresource) {
             binder.table.UAV[slot] = resource;

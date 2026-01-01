@@ -34,10 +34,18 @@ export class ResourceBinding {
                         }
                     });
                 } else if (resource.type === EN_TYPE.TEXTURE) {
-                    entries.push({ binding: i, resource: (resource as WGPUTexture).getResource() });
+                    entries.push({ binding: i, resource: (resource as WGPUTexture).getResource().createView() });
                 } else {
                     throw new Error('not supported type');
                 }
+            }
+        }
+        for (let i = 0; i < this.table.SAM.length; i++) {
+            const resource = this.table.SAM[i];
+            if (resource) {
+                entries.push({
+                    binding: i, resource: resource.getResource()
+                });
             }
         }
 

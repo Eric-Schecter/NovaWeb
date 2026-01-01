@@ -6,6 +6,7 @@ import {
     EN_RESOURCE_MISC_FLAG,
     EN_RESOURCE_STATE,
     EN_USAGE,
+    getFormatStride,
     // getFormatStride,
     SubresourceData,
     Swizzle,
@@ -77,7 +78,7 @@ export class WGPUTexture extends GPUResource {
 
     private _texDesc: GPUTextureDescriptor;
 
-    public constructor(private _desc: TextureDesc, data: SubresourceData[], private _device: GPUDevice) {
+    public constructor(private _desc: TextureDesc, private _device: GPUDevice) {
         super();
         this.type = EN_TYPE.TEXTURE;
 
@@ -115,11 +116,6 @@ export class WGPUTexture extends GPUResource {
         } else {
             this._resource = this._device.createTexture(this._texDesc);
         }
-
-        // copy buffer to image
-        if (data.length > 0) {
-            this._createFromBuffer(data, this._device.queue);
-        }
     }
 
     public getDesc(): TextureDesc {
@@ -140,44 +136,5 @@ export class WGPUTexture extends GPUResource {
 
     public destroy(): void {
         this._resource.destroy();
-    }
-
-    private _createFromBuffer(data: SubresourceData[], queue: GPUQueue): void {
-        // let index = 0;
-
-        // for (let layer = 0; layer < this._desc.arraySize; layer++) {
-        //     let { width } = this._desc;
-        //     let { height } = this._desc;
-        //     let { depth } = this._desc;
-
-        // for (let mip = 0; mip < this._desc.mipLevels; mip++) {
-        //     const subresourceData = data[index++];
-
-        //     const destination: GPUTexelCopyTextureInfo = {
-        //         texture: this._resource,
-        //         mipLevel: mip,
-        //         origin: { x: 0, y: 0, z: layer },
-        //         aspect: 'all',
-        //     };
-
-        //     const dataLayout: GPUTexelCopyBufferLayout = {
-        //         offset: 0,
-        //         bytesPerRow: width * getFormatStride(this._desc.format),
-        //         rowsPerImage: height,
-        //     };
-
-        //     const writeSize: GPUExtent3DStrict = { width, height, depthOrArrayLayers: depth };
-
-        //     const dataSize = dataLayout.bytesPerRow * dataLayout.rowsPerImage;
-
-        //     const d: GPUAllowSharedBufferSource = {};
-
-        //     queue.writeTexture(destination, d, dataLayout, writeSize);
-
-        //     width = Math.max(1, width / 2);
-        //     height = Math.max(1, height / 2);
-        //     depth = Math.max(1, depth / 2);
-        // }
-        // }
     }
 }
