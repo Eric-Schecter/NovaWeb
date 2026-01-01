@@ -1,6 +1,5 @@
 import { vec4, mat4, vec3, quat, vec2, mat3 } from "gl-matrix";
 
-
 export class ArcBallController {
     private _up = vec3.fromValues(0.0, 0.0, 1.0);
 

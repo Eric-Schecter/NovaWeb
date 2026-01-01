@@ -8,14 +8,12 @@ import {
 } from 'graphics';
 import { Accessor, WebIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { mat4, vec3, vec4 } from 'gl-matrix';
+import { mat4, vec4 } from 'gl-matrix';
 import { EN_LOAD_OP } from 'graphics/src/core/renderpass_image';
 import { ArcBallController } from './arcball_controller';
 
 export class SceneRenderer {
     private _pipeline?: GraphicsPipeline;
-
-    // private _pipelineFullScreen?: GraphicsPipeline;
 
     private _vertexBuffers: WGPUBuffer[] = [];
 
@@ -39,6 +37,8 @@ export class SceneRenderer {
 
     private _projMatrix = mat4.create();
 
+    private _modelMatrix = mat4.create();
+
     public constructor(private _graphicsDevie: GraphicsDevice) {
         this._setupPipeline();
         this._loadModel();
@@ -49,7 +49,7 @@ export class SceneRenderer {
 
         this._viewMatrixBuffer = this._setupUniformBuffer(Array.from(mat4.create()), 'view matrix');
         this._projMatrixBuffer = this._setupUniformBuffer(Array.from(this._projMatrix), 'proj matrix');
-        this._modelMatrixBuffer = this._setupUniformBuffer(Array.from(mat4.create()), 'model matrix');
+        this._modelMatrixBuffer = this._setupUniformBuffer(Array.from(this._modelMatrix), 'model matrix');
 
         this._controller = new ArcBallController(_graphicsDevie.canvas);
 
@@ -80,6 +80,7 @@ export class SceneRenderer {
             const view = this._controller.getMatrix();
             this._viewMatrixBuffer.update(new Float32Array(view));
         }
+        this._modelMatrixBuffer.update(new Float32Array(this._modelMatrix));
 
         if (this._needUpdate) {
             if (this._pipeline && this._vertexBuffers.length && this._indexBuffer) {
@@ -249,9 +250,10 @@ export class SceneRenderer {
 
     private async _loadModel() {
         const io = new WebIO().registerExtensions(ALL_EXTENSIONS);
-        const document = await io.read('models/box/glTF/box.gltf');
-        const meshes = document.getRoot().listMeshes();
-        console.log(meshes)
+        const document = await io.read('models/DamagedHelmet/DamagedHelmet.gltf');
+        const rootNode = document.getRoot();
+        this._modelMatrix = rootNode.listNodes()[0].getMatrix();
+        const meshes = rootNode.listMeshes();
         meshes.forEach(mesh => {
             mesh.listPrimitives().forEach(primitive => {
                 const position = primitive.getAttribute('POSITION');
