@@ -91,14 +91,20 @@ export class SceneRenderer extends Renderer {
         observer.observe(this._graphicsDevie.canvas);
     }
 
-    public render(): void {
+    public update() {
         if (this._controller.needUpdate) {
             const view = this._controller.getMatrix();
             this._viewMatrixBuffer.update(new Float32Array(view));
 
             this._skyRenderer.update(this._controller.pos, view, this._projMatrix);
+
+            this._needUpdate = true;
         }
         this._modelMatrixBuffer.update(new Float32Array(this._modelMatrix));
+    }
+
+    public render(): void {
+        this.update();
 
         if (this._needUpdate) {
             if (this._pipeline && this._vertexBuffers.length && this._indexBuffer && this._diffuseTexture && this._emissiveTexture && this._normalTexture) {
@@ -131,7 +137,12 @@ export class SceneRenderer extends Renderer {
 
             this._graphicsDevie.submit();
         }
-        requestAnimationFrame(() => this.render());
+
+        this._needUpdate = false;
+
+        requestAnimationFrame(() =>
+            this.render()
+        );
     }
 
     public destroy(): void {
@@ -243,6 +254,8 @@ export class SceneRenderer extends Renderer {
                 sampleMask: 0xFFFFFFFF,
                 name: 'color',
             })
+
+            this._needUpdate = true;
         }
     }
 
@@ -294,6 +307,9 @@ export class SceneRenderer extends Renderer {
 
         const res = this._graphicsDevie.createTexture(desc, [data]);
         imageBitmap.close();
+
+        this._needUpdate = true;
+
         return res;
     }
 
