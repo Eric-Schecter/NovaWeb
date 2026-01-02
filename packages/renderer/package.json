@@ -11,7 +11,8 @@
         "@gltf-transform/core": "^4.2.1",
         "@gltf-transform/extensions": "^4.2.1",
         "gl-matrix": "^3.4.4",
-        "graphics": "*"
+        "graphics": "*",
+        "hdr.js": "^0.2.0"
     },
     "devDependencies": {
         "@webgpu/types": "^0.1.67"

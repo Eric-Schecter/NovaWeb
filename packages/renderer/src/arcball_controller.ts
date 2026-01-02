@@ -31,15 +31,15 @@ export class ArcBallController {
         return this._needUpdate;
     }
 
-    public get getUp() {
+    public get up() {
         return this._up;
     }
 
-    public get getPos() {
+    public get pos() {
         return this._pos;
     }
 
-    public get getFocus() {
+    public get focus() {
         return this._focus;
     }
 

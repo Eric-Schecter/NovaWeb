@@ -197,24 +197,24 @@ export enum EN_COLOR_SPACE {
 
 export type ClearValue = { color?: vec4, depth?: number; stencil?: number };
 
-export enum EN_COMPONENT_SWIZZLE {
-    R,
-    G,
-    B,
-    A,
-    ZERO,
-    ONE,
-}
+// export enum EN_COMPONENT_SWIZZLE {
+//     R,
+//     G,
+//     B,
+//     A,
+//     ZERO,
+//     ONE,
+// }
 
-export type Swizzle = {
-    r: EN_COMPONENT_SWIZZLE;
+// export type Swizzle = {
+//     r: EN_COMPONENT_SWIZZLE;
 
-    g: EN_COMPONENT_SWIZZLE;
+//     g: EN_COMPONENT_SWIZZLE;
 
-    b: EN_COMPONENT_SWIZZLE;
+//     b: EN_COMPONENT_SWIZZLE;
 
-    a: EN_COMPONENT_SWIZZLE;
-};
+//     a: EN_COMPONENT_SWIZZLE;
+// };
 
 export enum EN_BIND_FLAG {
     NONE = 0,

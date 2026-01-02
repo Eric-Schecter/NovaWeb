@@ -19,7 +19,7 @@ fn main(input: VertexInput) -> VertexOutput {
     var out: VertexOutput;
     let world_pos = (model * vec4<f32>(input.position, 1.0)).xyz;
     let world_normal = normalize((model * vec4<f32>(input.normal, 0.0)).xyz);
-    out.position = proj * view * vec4<f32>(world_pos, 1.0);
+    out.position = proj * view * vec4(world_pos, 1.0);
     out.normal = world_normal;
     out.uv = input.uv;
     return out;

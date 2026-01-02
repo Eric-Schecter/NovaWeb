@@ -16,7 +16,19 @@ export class ResourceBinding {
 
     public table = new DescriptorBindingTable();
 
-    public Flush(cmd: RenderCommandBuffer, device: GPUDevice): void {
+    public init() {
+        this.table.CBV = [];
+        this.table.CBV_offset = [];
+        this.table.SRV = [];
+        this.table.SRV_index = [];
+        this.table.UAV = [];
+        this.table.UAV_index = [];
+        this.table.SAM = [];
+
+        this.dirty = false;
+    }
+
+    public flush(cmd: RenderCommandBuffer, device: GPUDevice): void {
         if (!this.dirty) {
             return;
         }
@@ -34,7 +46,7 @@ export class ResourceBinding {
                         }
                     });
                 } else if (resource.type === EN_TYPE.TEXTURE) {
-                    entries.push({ binding: i, resource: (resource as WGPUTexture).getResource().createView() });
+                    entries.push({ binding: i, resource: (resource as WGPUTexture).getResource()});
                 } else {
                     throw new Error('not supported type');
                 }
@@ -64,6 +76,7 @@ export class ResourceBinding {
         //     cmd.computePassEncoder.setBindGroup(0, bindGroup);
         // }
 
-        this.dirty = false;
+        // this.dirty = false;
+        this.init();
     }
 }

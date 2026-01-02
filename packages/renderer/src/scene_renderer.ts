@@ -3,21 +3,18 @@ import {
     EN_COLOR_WRITE, EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE,
     EN_PRIMITIVE_TOPOLOGY, EN_STENCIL_OP, RasterizerState, InputLayout, EN_FORMAT,
     EN_INPUT_CLASSIFICATION, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_USAGE,
-    EN_INDEX_BUFFER_FORMAT, convertFormatFromWGPU, EN_RESOURCE_STATE, EN_COMPONENT_SWIZZLE,
+    EN_INDEX_BUFFER_FORMAT, convertFormatFromWGPU, EN_RESOURCE_STATE,
     GPUBufferDesc, WGPUBuffer, WGPUTexture, EN_TEX_TYPE, RenderPassImage,
-    EN_FILTER,
-    EN_TEXTURE_ADDRESS_MODE,
-    EN_SAMPLER_BORDER_COLOR,
-    SubresourceData
+    SubresourceData, EN_LOAD_OP, TextureDesc, getFormatStride
 } from 'graphics';
 import { Accessor, Texture, WebIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { mat4, vec4 } from 'gl-matrix';
-import { EN_LOAD_OP } from 'graphics/src/core/renderpass_image';
 import { ArcBallController } from './arcball_controller';
-import { Sampler, SamplerDesc, TextureDesc } from 'graphics/src/core/resources';
+import { SkyRenderer } from './sky_renderer';
+import { Renderer } from './renderer';
 
-export class SceneRenderer {
+export class SceneRenderer extends Renderer {
     private _pipeline?: GraphicsPipeline;
 
     private _vertexBuffers: WGPUBuffer[] = [];
@@ -44,8 +41,6 @@ export class SceneRenderer {
 
     private _modelMatrix = mat4.create();
 
-    private _sampler: Sampler;
-
     private _diffuseTexture?: WGPUTexture;
 
     private _normalTexture?: WGPUTexture;
@@ -53,36 +48,26 @@ export class SceneRenderer {
     private _emissiveTexture?: WGPUTexture;
     private _metallicRoughnessTexture?: WGPUTexture;
 
-    public constructor(private _graphicsDevie: GraphicsDevice) {
+    private _skyRenderer: SkyRenderer;
+
+    public constructor(graphicsDevice: GraphicsDevice) {
+        super(graphicsDevice);
+
+        this._skyRenderer = new SkyRenderer(graphicsDevice);
+
         this._setupPipeline();
-        this._loadModel();
+        this._loadModel('models/DamagedHelmet/DamagedHelmet.gltf');
+        this._skyRenderer.load('images/HDR_Light_Studio_Free_HDRI_Design_14.hdr');
         this._createMSAATextures();
 
-        const { width, height } = _graphicsDevie.canvas;
+        const { width, height } = this._graphicsDevie.canvas;
         mat4.perspective(this._projMatrix, 45, width / height, 0.1, 1000.0);
 
         this._viewMatrixBuffer = this._setupUniformBuffer(Array.from(mat4.create()), 'view matrix');
         this._projMatrixBuffer = this._setupUniformBuffer(Array.from(this._projMatrix), 'proj matrix');
         this._modelMatrixBuffer = this._setupUniformBuffer(Array.from(this._modelMatrix), 'model matrix');
 
-        this._controller = new ArcBallController(_graphicsDevie.canvas);
-
-        {
-            const desc: SamplerDesc = {
-                filter: EN_FILTER.MIN_MAG_MIP_LINEAR,
-                addressU: EN_TEXTURE_ADDRESS_MODE.WRAP,
-                addressV: EN_TEXTURE_ADDRESS_MODE.WRAP,
-                addressW: EN_TEXTURE_ADDRESS_MODE.WRAP,
-                mipLodBias: 0,
-                maxAnisotropy: 0,
-                comparisonFunc: EN_COMPARISION_FUNC.NEVER,
-                borderColor: EN_SAMPLER_BORDER_COLOR.OPAQUE_BLACK,
-                minLod: 0,
-                maxLod: 0,
-            };
-
-            this._sampler = this._graphicsDevie.createSampler(desc);
-        }
+        this._controller = new ArcBallController(this._graphicsDevie.canvas);
 
         const observer = new ResizeObserver(entries => {
             const { limits: { maxTextureDimension2D } } = this._graphicsDevie;
@@ -110,18 +95,20 @@ export class SceneRenderer {
         if (this._controller.needUpdate) {
             const view = this._controller.getMatrix();
             this._viewMatrixBuffer.update(new Float32Array(view));
+
+            this._skyRenderer.update(this._controller.pos, this._projMatrix, view);
         }
         this._modelMatrixBuffer.update(new Float32Array(this._modelMatrix));
 
         if (this._needUpdate) {
             if (this._pipeline && this._vertexBuffers.length && this._indexBuffer && this._diffuseTexture && this._emissiveTexture && this._normalTexture) {
-
-                const cmd = this._graphicsDevie.beginCommand('cmd');
+                const cmd = this._graphicsDevie.beginCommand('cmd2');
                 this._graphicsDevie.beginEvent(cmd, 'render mesh');
                 this._graphicsDevie.beginRenderPassSC(cmd,
                     RenderPassImage.renderTarget(this._colorTexture, EN_LOAD_OP.CLEAR),
                     RenderPassImage.depthStencil(this._depthStencilTexture, EN_LOAD_OP.CLEAR)
                 );
+
                 this._graphicsDevie.bindPipeline(cmd, this._pipeline);
                 this._graphicsDevie.bindVertexBuffers(cmd, this._vertexBuffers, 0);
                 this._graphicsDevie.bindIndexBuffer(cmd, this._indexBuffer, EN_INDEX_BUFFER_FORMAT.UINT32, 0);
@@ -133,13 +120,16 @@ export class SceneRenderer {
                 this._graphicsDevie.bindResource(cmd, this._emissiveTexture, 5);
                 // this._graphicsDevie.bindResource(cmd, this._normalTexture, 6);
                 // this._graphicsDevie.bindResource(cmd, this._diffuseTexture, 4);
-                // this._graphicsDevie.bindResource(cmd, this._diffuseTexture, 4);
+                // this._graphicsDevie.bindResource(cmd, this._envTexture, 4);
                 this._graphicsDevie.drawIndexed(cmd, this._indexBuffer.getDesc().count);
+
+                this._skyRenderer.render(cmd);
+
                 this._graphicsDevie.endRenderPass(cmd);
                 this._graphicsDevie.endEvent(cmd);
-
-                this._graphicsDevie.submit();
             }
+
+            this._graphicsDevie.submit();
         }
         requestAnimationFrame(() => this.render());
     }
@@ -150,159 +140,111 @@ export class SceneRenderer {
         this._controller.destroy();
     }
 
-    private _setupUniformBuffer(data: number[], name: string) {
-        const color = new Float32Array(data);
-        const desc: GPUBufferDesc = {
-            size: color.byteLength,
-            name,
-            usage: EN_USAGE.DEFAULT,
-            bindFlags: EN_BIND_FLAG.CONSTANT_BUFFER,
-            miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
-            stride: 0,
-            count: color.byteLength / Float32Array.BYTES_PER_ELEMENT,
-        }
-        return this._graphicsDevie.createBuffer(desc, color);
-    }
-
     private async _setupPipeline() {
-        // const [vsFullScreen, psFullScreen] = await Promise.all([this._graphicsDevie.createShader('shaders/fullscreen_vs.wgsl'), this._graphicsDevie.createShader('shaders/color_ps.wgsl')]);
-        const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/mesh_vs.wgsl'), this._graphicsDevie.createShader('shaders/mesh_ps.wgsl')]);
+        {
+            const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/mesh_vs.wgsl'), this._graphicsDevie.createShader('shaders/mesh_ps.wgsl')]);
 
-        const il: InputLayout = {
-            elements: [
-                {
-                    semanticIndex: 0,
-                    format: EN_FORMAT.R32G32B32_FLOAT,
-                    alignedByteOffset: 0,
-                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
+            const il: InputLayout = {
+                elements: [
+                    {
+                        semanticIndex: 0,
+                        format: EN_FORMAT.R32G32B32_FLOAT,
+                        alignedByteOffset: 0,
+                        inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
+                    },
+                    {
+                        semanticIndex: 1,
+                        format: EN_FORMAT.R32G32B32_FLOAT,
+                        alignedByteOffset: 0,
+                        inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
+                    },
+                    {
+                        semanticIndex: 2,
+                        format: EN_FORMAT.R32G32_FLOAT,
+                        alignedByteOffset: 0,
+                        inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
+                    },
+                    // {
+                    //     "COLOR",
+                    //     0,
+                    //     Rendering:: Format:: R8G8B8A8_UNORM,
+                    //         0,
+                    //         Rendering:: InputLayout:: APPEND_ALIGNED_ELEMENT,
+                    //             Rendering:: InputClassification:: PER_VERTEX_DATA
+                    // },
+                ]
+            };
+
+            const dss: DepthStencilState = {
+                depthEnable: true,
+                stencilEnable: false,
+                depthBoundsTestEnable: false,
+                depthWriteMask: EN_DEPTH_WRITE_MASK.ALL,
+                depthFunc: EN_COMPARISION_FUNC.LESS,
+                stencilReadMask: 0,
+                stencilWriteMask: 0xff,
+                frontFace: {
+                    stencilFunc: EN_COMPARISION_FUNC.ALWAYS,
+                    stencilPassOp: EN_STENCIL_OP.REPLACE,
+                    stencilFailOp: EN_STENCIL_OP.KEEP,
+                    stencilDepthFailOp: EN_STENCIL_OP.KEEP,
                 },
-                {
-                    semanticIndex: 1,
-                    format: EN_FORMAT.R32G32B32_FLOAT,
-                    alignedByteOffset: 0,
-                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
-                },
-                {
-                    semanticIndex: 2,
-                    format: EN_FORMAT.R32G32_FLOAT,
-                    alignedByteOffset: 0,
-                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
-                },
-                // {
-                //     "COLOR",
-                //     0,
-                //     Rendering:: Format:: R8G8B8A8_UNORM,
-                //         0,
-                //         Rendering:: InputLayout:: APPEND_ALIGNED_ELEMENT,
-                //             Rendering:: InputClassification:: PER_VERTEX_DATA
-                // },
-            ]
-        };
-
-        const dss: DepthStencilState = {
-            depthEnable: true,
-            stencilEnable: false,
-            depthBoundsTestEnable: false,
-            depthWriteMask: EN_DEPTH_WRITE_MASK.ALL,
-            depthFunc: EN_COMPARISION_FUNC.LESS,
-            stencilReadMask: 0,
-            stencilWriteMask: 0xff,
-            frontFace: {
-                stencilFunc: EN_COMPARISION_FUNC.ALWAYS,
-                stencilPassOp: EN_STENCIL_OP.REPLACE,
-                stencilFailOp: EN_STENCIL_OP.KEEP,
-                stencilDepthFailOp: EN_STENCIL_OP.KEEP,
-            },
-            backFace: {
-                stencilFunc: EN_COMPARISION_FUNC.ALWAYS,
-                stencilPassOp: EN_STENCIL_OP.REPLACE,
-                stencilFailOp: EN_STENCIL_OP.KEEP,
-                stencilDepthFailOp: EN_STENCIL_OP.KEEP,
-            }
-        };
-
-        const rs: RasterizerState = {
-            fillMode: EN_FILL_MODE.SOLID,
-            cullMode: EN_CULL_MODE.NONE,
-            depthBias: 0,
-            depthBiasClamp: 0,
-            slopeScaledDepthBias: 0,
-            depthClipEnable: false, // not supported
-            multisampleEnable: true,
-            antialiasedLineEnable: false,
-            conservativeRasterizationEnable: false,
-            forcedSampleCount: 0,
-            lineWidth: 1,
-            frontCounterClockwise: true,
-        };
-
-        const bs: BlendState = {
-            renderTarget: [
-                {
-                    srcBlend: EN_BLEND.SRC_ALPHA,
-                    destBlend: EN_BLEND.INV_SRC_ALPHA,
-                    blendOp: EN_BLEND_OP.ADD,
-                    srcBlendAlpha: EN_BLEND.ONE,
-                    destBlendAlpha: EN_BLEND.INV_SRC_ALPHA,
-                    blendOpAlpha: EN_BLEND_OP.ADD,
-                    blendEnable: true,
-                    renderTargetWriteMask: EN_COLOR_WRITE.ENABLE_ALL
+                backFace: {
+                    stencilFunc: EN_COMPARISION_FUNC.ALWAYS,
+                    stencilPassOp: EN_STENCIL_OP.REPLACE,
+                    stencilFailOp: EN_STENCIL_OP.KEEP,
+                    stencilDepthFailOp: EN_STENCIL_OP.KEEP,
                 }
-            ],
-            alphaToCoverageEnable: false,
-            independentBlendEnable: false,
-        };
+            };
 
-        this._pipeline = this._graphicsDevie.createPipeline({
-            vs,
-            ps,
-            topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
+            const rs: RasterizerState = {
+                fillMode: EN_FILL_MODE.SOLID,
+                cullMode: EN_CULL_MODE.NONE,
+                depthBias: 0,
+                depthBiasClamp: 0,
+                slopeScaledDepthBias: 0,
+                depthClipEnable: false, // not supported
+                multisampleEnable: true,
+                antialiasedLineEnable: false,
+                conservativeRasterizationEnable: false,
+                forcedSampleCount: 0,
+                lineWidth: 1,
+                frontCounterClockwise: true,
+            };
 
-            il,
-            bs,
-            rs,
-            dss,
-            patchControlPoints: 1,
+            const bs: BlendState = {
+                renderTarget: [
+                    {
+                        srcBlend: EN_BLEND.SRC_ALPHA,
+                        destBlend: EN_BLEND.INV_SRC_ALPHA,
+                        blendOp: EN_BLEND_OP.ADD,
+                        srcBlendAlpha: EN_BLEND.ONE,
+                        destBlendAlpha: EN_BLEND.INV_SRC_ALPHA,
+                        blendOpAlpha: EN_BLEND_OP.ADD,
+                        blendEnable: true,
+                        renderTargetWriteMask: EN_COLOR_WRITE.ENABLE_ALL
+                    }
+                ],
+                alphaToCoverageEnable: false,
+                independentBlendEnable: false,
+            };
 
-            sampleMask: 0xFFFFFFFF,
-            name: 'color',
-        })
+            this._pipeline = this._graphicsDevie.createPipeline({
+                vs,
+                ps,
+                topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
 
-        // this._pipelineFullScreen = this._graphicsDevie.createPipeline({
-        //     vs: vsFullScreen,
-        //     ps: psFullScreen,
-        //     topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
+                il,
+                bs,
+                rs,
+                dss,
+                patchControlPoints: 1,
 
-        //     bs,
-        //     rs,
-        //     dss,
-        //     patchControlPoints: 1,
-
-        //     sampleMask: 0xFFFFFFFF,
-        //     name: 'full screen',
-        // })
+                sampleMask: 0xFFFFFFFF,
+                name: 'color',
+            })
+        }
     }
-
-    // private _convertRGBtoRGBA(rgbData: Uint8Array, width: number, height: number): Uint8Array {
-    //     const rgbSize = width * height * 3;
-    //     if (rgbData.length !== rgbSize) {
-    //         throw new Error(`RGB数据大小不匹配: ${rgbData.length} !== ${rgbSize}`);
-    //     }
-
-    //     const rgbaData = new Uint8Array(width * height * 4);
-
-    //     for (let i = 0; i < width * height; i++) {
-    //         const srcIdx = i * 3;
-    //         const dstIdx = i * 4;
-
-    //         rgbaData[dstIdx] = rgbData[srcIdx];      // R
-    //         rgbaData[dstIdx + 1] = rgbData[srcIdx + 1];  // G
-    //         rgbaData[dstIdx + 2] = rgbData[srcIdx + 2];  // B
-    //         rgbaData[dstIdx + 3] = 255;                  // A
-    //     }
-
-    //     return rgbaData;
-    // }
 
     private async _createTexture(texture: Texture | null) {
         if (!texture) {
@@ -312,39 +254,52 @@ export class SceneRenderer {
         if (!size) {
             throw new Error('get image size failed');
         }
+        const [width, height] = size;
         const desc: TextureDesc = {
             type: EN_TEX_TYPE.TEXTURE_2D,
-            width: size[0],
-            height: size[1],
+            width,
+            height,
             depth: 1,
             arraySize: 1,
             mipLevels: 1,
             format: EN_FORMAT.R8G8B8A8_UNORM,
             sampleCount: 1,
             usage: EN_USAGE.DEFAULT,
-            bindFlags: EN_BIND_FLAG.SHADER_RESOURCE | EN_BIND_FLAG.RENDER_TARGET, // todo:remove render target
+            bindFlags: EN_BIND_FLAG.SHADER_RESOURCE,
             miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
             clear: {},
             layout: EN_RESOURCE_STATE.SHADER_RESOURCE,
-            swizzle: { r: EN_COMPONENT_SWIZZLE.ONE, g: EN_COMPONENT_SWIZZLE.ONE, b: EN_COMPONENT_SWIZZLE.ONE, a: EN_COMPONENT_SWIZZLE.ONE },
             name: texture.getName(),
         };
 
-        const imageData = texture.getImage() as Uint8Array<ArrayBuffer>;
-        const blob = new Blob([imageData], { type: texture.getMimeType() || 'image/png' });
+        const imageData = texture.getImage() as Uint8Array;
+        const buffer = imageData.slice();
+        const blob = new Blob([buffer], { type: 'application/octet-stream' });
         const imageBitmap = await createImageBitmap(blob);
 
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
+        if (!ctx) {
+            throw new Error('Failed to get 2D context');
+        }
+        ctx.drawImage(imageBitmap, 0, 0);
+        const pixelData = ctx.getImageData(0, 0, width, height).data;
+
+        const stride = getFormatStride(desc.format);
         const data: SubresourceData = {
-            dataPtr: imageBitmap,
-            rowRitch: size[0],
-            slicePitch: 0
+            dataPtr: pixelData,
+            rowRitch: width * stride,
+            slicePitch: width * height * stride
         };
-        return this._graphicsDevie.createTexture(desc, [data]);
+
+        const res = this._graphicsDevie.createTexture(desc, [data]);
+        imageBitmap.close();
+        return res;
     }
 
-    private async _loadModel() {
+    private async _loadModel(url: string) {
         const io = new WebIO().registerExtensions(ALL_EXTENSIONS);
-        const document = await io.read('models/DamagedHelmet/DamagedHelmet.gltf');
+        const document = await io.read(url);
         const rootNode = document.getRoot();
         this._modelMatrix = rootNode.listNodes()[0].getMatrix();
 
@@ -406,7 +361,6 @@ export class SceneRenderer {
                 miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
                 clear: { color: vec4.fromValues(0.2, 0.2, 0.2, 0.2) },
                 layout: EN_RESOURCE_STATE.RENDERTARGET,
-                swizzle: { r: EN_COMPONENT_SWIZZLE.ONE, g: EN_COMPONENT_SWIZZLE.ONE, b: EN_COMPONENT_SWIZZLE.ONE, a: EN_COMPONENT_SWIZZLE.ONE },
                 name: 'color render target'
             });
         }
@@ -426,7 +380,6 @@ export class SceneRenderer {
                 miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
                 clear: { depth: 1, stencil: 0 },
                 layout: EN_RESOURCE_STATE.RENDERTARGET,
-                swizzle: { r: EN_COMPONENT_SWIZZLE.ONE, g: EN_COMPONENT_SWIZZLE.ONE, b: EN_COMPONENT_SWIZZLE.ONE, a: EN_COMPONENT_SWIZZLE.ONE },
                 name: 'depth stencil render target'
             });
         }

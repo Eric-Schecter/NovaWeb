@@ -51,7 +51,18 @@ export class GraphicsDevice implements IGraphicsDevice {
             throw new Error('No GPU adapter found');
         }
 
-        const device = await adapter.requestDevice();
+        const supportsFloat32Filterable = adapter.features.has("float32-filterable");
+
+        if (!supportsFloat32Filterable) {
+            console.warn("float32-filterable not support");
+        }
+        const requiredFeatures: GPUFeatureName[] = supportsFloat32Filterable
+            ? ["float32-filterable"]
+            : [];
+
+        const device = await adapter.requestDevice({
+            requiredFeatures
+        });
         if (!device) {
             throw new Error('Failed to get GPU device');
         }
@@ -103,10 +114,17 @@ export class GraphicsDevice implements IGraphicsDevice {
         const texture = new WGPUTexture(desc, this._device);
 
         if (data.length > 0) {
-            this._device.queue.copyExternalImageToTexture(
-                { source: data[0].dataPtr },
+            // this._device.queue.copyExternalImageToTexture(
+            //     { source: data[0].dataPtr },
+            //     { texture: texture.getResource() },
+            //     [desc.width, desc.height]
+            // );
+            const [d] = data;
+            this._device.queue.writeTexture(
                 { texture: texture.getResource() },
-                [desc.width, desc.height]
+                d.dataPtr,
+                { bytesPerRow: d.rowRitch },
+                { width: desc.width, height: desc.height, depthOrArrayLayers: 1 }
             );
         }
 
@@ -339,6 +357,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         renderCommandBuffer.renderPassEncoder = renderPassEncoder;
 
         renderCommandBuffer.renderPassInfo = new RenderPassInfo(renderpassImages);
+        renderCommandBuffer.renderPassInfo.sampleCount = renderpassImages[0].texture.getDesc().sampleCount;
     }
 
     public endRenderPass(cmd: RenderCommandBuffer): void {
@@ -643,7 +662,6 @@ export class GraphicsDevice implements IGraphicsDevice {
         if (!graphicsPipeline?.getResource() && cmd.renderPassInfo) {
             graphicsPipeline?.createPipeline(cmd.renderPassInfo, this._device);
         }
-
         // if (graphicsPipeline != cmd.PrePipeline) {
         const pipeline = graphicsPipeline?.getResource();
         if (pipeline) {
@@ -656,7 +674,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         // webgpuCommandBuffer -> PrePipeline = webgpuCommandBuffer -> GraphicsPipeline;
         // }
 
-        cmd.binder.Flush(cmd, this._device);
+        cmd.binder.flush(cmd, this._device);
     }
 
     private _preDispatch(cmd: RenderCommandBuffer): void { }

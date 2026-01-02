@@ -6,10 +6,7 @@ import {
     EN_RESOURCE_MISC_FLAG,
     EN_RESOURCE_STATE,
     EN_USAGE,
-    getFormatStride,
-    // getFormatStride,
-    SubresourceData,
-    Swizzle,
+    // Swizzle,
 } from '../graphics';
 import { EN_TYPE, GPUResource } from './resource';
 
@@ -46,7 +43,7 @@ export type TextureDesc = {
 
     layout: EN_RESOURCE_STATE;
 
-    swizzle: Swizzle;
+    // swizzle: Swizzle;
 
     name: string; // debug name
 };
@@ -90,7 +87,7 @@ export class WGPUTexture extends GPUResource {
             format: convertFormatToWGPU(format),
             usage: getImageUsage(bindFlags),
             mipLevelCount: mipLevels,
-            sampleCount
+            sampleCount,
         };
 
         switch (type) {
