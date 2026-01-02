@@ -96,7 +96,7 @@ export class SceneRenderer extends Renderer {
             const view = this._controller.getMatrix();
             this._viewMatrixBuffer.update(new Float32Array(view));
 
-            this._skyRenderer.update(this._controller.pos, this._projMatrix, view);
+            this._skyRenderer.update(this._controller.pos, view, this._projMatrix);
         }
         this._modelMatrixBuffer.update(new Float32Array(this._modelMatrix));
 
