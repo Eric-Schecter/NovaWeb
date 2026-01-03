@@ -24,6 +24,25 @@ export enum EN_DEPTH_RESOLVE_MODE {
     MAX,
 }
 
+type RenderTargetParmas = {
+    resource: WGPUTexture,
+    load_op?: EN_LOAD_OP,
+    store_op?: EN_STORE_OP,
+    layout_before?: EN_RESOURCE_STATE,
+    layout_after?: EN_RESOURCE_STATE,
+    subresource_RTV?: number
+};
+
+type DepthStencilTargetParmas = {
+    resource: WGPUTexture,
+    load_op?: EN_LOAD_OP,
+    store_op?: EN_STORE_OP,
+    layout_before?: EN_RESOURCE_STATE,
+    layout?: EN_RESOURCE_STATE,
+    layout_after?: EN_RESOURCE_STATE,
+    subresource_DSV?: number
+};
+
 export class RenderPassImage {
     type = EN_RENDERTARGET_TYPE.RENDERTARGET;
 
@@ -43,13 +62,13 @@ export class RenderPassImage {
 
     depthResolveMode = EN_DEPTH_RESOLVE_MODE.MIN;
 
-    public static renderTarget(
-        resource: WGPUTexture,
+    public static renderTarget({
+        resource,
         load_op = EN_LOAD_OP.LOAD,
         store_op = EN_STORE_OP.STORE,
         layout_before = EN_RESOURCE_STATE.SHADER_RESOURCE,
         layout_after = EN_RESOURCE_STATE.SHADER_RESOURCE,
-        subresource_RTV = -1,
+        subresource_RTV = -1 }: RenderTargetParmas
     ): RenderPassImage {
         const image = new RenderPassImage();
         image.type = EN_RENDERTARGET_TYPE.RENDERTARGET;
@@ -63,14 +82,14 @@ export class RenderPassImage {
         return image;
     }
 
-    public static depthStencil(
-        resource: WGPUTexture,
+    public static depthStencil({
+        resource,
         load_op = EN_LOAD_OP.LOAD,
         store_op = EN_STORE_OP.STORE,
         layout_before = EN_RESOURCE_STATE.DEPTHSTENCIL,
         layout = EN_RESOURCE_STATE.DEPTHSTENCIL,
         layout_after = EN_RESOURCE_STATE.DEPTHSTENCIL,
-        subresource_DSV = -1,
+        subresource_DSV = -1 }: DepthStencilTargetParmas
     ): RenderPassImage {
         const image = new RenderPassImage();
         image.type = EN_RENDERTARGET_TYPE.DEPTH_STENCIL;

@@ -114,17 +114,13 @@ export class GraphicsDevice implements IGraphicsDevice {
         const texture = new WGPUTexture(desc, this._device);
 
         if (data.length > 0) {
-            // this._device.queue.copyExternalImageToTexture(
-            //     { source: data[0].dataPtr },
-            //     { texture: texture.getResource() },
-            //     [desc.width, desc.height]
-            // );
+            // todo: just one resource for now
             const [d] = data;
             this._device.queue.writeTexture(
                 { texture: texture.getResource() },
                 d.dataPtr,
                 { bytesPerRow: d.rowRitch },
-                { width: desc.width, height: desc.height, depthOrArrayLayers: 1 }
+                { width: desc.width, height: desc.height, depthOrArrayLayers: texture.depthOrArray }
             );
         }
 
@@ -291,7 +287,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         let depthStencilAttachment: GPURenderPassDepthStencilAttachment | undefined;
 
         for (const renderpassImage of renderpassImages) {
-            const { texture, type, loadop, storeop } = renderpassImage;
+            const { texture, type, loadop, storeop, subresource } = renderpassImage;
             const { clear, format } = texture.getDesc();
 
             switch (type) {
@@ -299,7 +295,10 @@ export class GraphicsDevice implements IGraphicsDevice {
                     // todo
                     // const view = subresource < 0 ? texture.RTV.ImageView
                     //     : texture.subresourcesRTV[subresource].ImageView;
-                    const view = texture.getResource();
+                    const view = texture.getResource().createView({
+                        baseArrayLayer: subresource,
+                        arrayLayerCount: 1,
+                    });
 
                     const color = clear.color || vec4.fromValues(0, 0, 0, 1);
 
@@ -321,7 +320,10 @@ export class GraphicsDevice implements IGraphicsDevice {
                 case EN_RENDERTARGET_TYPE.DEPTH_STENCIL: {
                     // const view = subresource < 0 ? texture.DSV.ImageView
                     //     : texture.subresourcesDSV[subresource].ImageView;
-                    const view = texture.getResource();
+                    const view = texture.getResource().createView({
+                        baseArrayLayer: subresource,
+                        arrayLayerCount: 1,
+                    });
                     depthStencilAttachment = {
                         view,
                         depthLoadOp: convertLoadOp(loadop),

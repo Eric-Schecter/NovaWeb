@@ -3,7 +3,7 @@ import { EN_BIND_FLAG, EN_COMPARISION_FUNC, EN_FILTER, EN_RESOURCE_MISC_FLAG, EN
 export abstract class Renderer {
     protected _sampler: Sampler;
 
-    public constructor(protected _graphicsDevie: GraphicsDevice) {
+    public constructor(protected _graphicsDevice: GraphicsDevice) {
         // linear sampler
         {
             const desc: SamplerDesc = {
@@ -19,12 +19,12 @@ export abstract class Renderer {
                 maxLod: 0,
             };
 
-            this._sampler = this._graphicsDevie.createSampler(desc);
+            this._sampler = this._graphicsDevice.createSampler(desc);
         }
 
     }
 
-    protected _setupUniformBuffer(data: number[], name: string) {
+    protected _setupUniformBuffer(data: number[], name = '') {
         const color = new Float32Array(data);
         const desc: GPUBufferDesc = {
             size: color.byteLength,
@@ -35,6 +35,6 @@ export abstract class Renderer {
             stride: 0,
             count: color.byteLength / Float32Array.BYTES_PER_ELEMENT,
         }
-        return this._graphicsDevie.createBuffer(desc, color);
+        return this._graphicsDevice.createBuffer(desc, color);
     }
 }

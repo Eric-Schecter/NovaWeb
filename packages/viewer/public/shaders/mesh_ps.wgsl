@@ -1,12 +1,19 @@
+const PI: f32 = 3.141592653589793;
+
 @group(0) @binding(3) var linearSampler: sampler;
 
 @group(0) @binding(4) var diffuseTexture: texture_2d<f32>;
 @group(0) @binding(5) var emissiveTexture: texture_2d<f32>;
 
+@group(0) @binding(6) var cubemap: texture_cube<f32>;
+
+@group(0) @binding(7) var<uniform> cameraPos: vec3<f32>;
+
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) uv: vec2<f32>,
+    @location(2) world_pos: vec4<f32>,
 };
 
 // fn tonemap(x: vec3<f32>) -> vec3<f32>
@@ -35,13 +42,74 @@ fn tonemap(color: vec3<f32>) -> vec3<f32> {
     return clamp(tonemapped, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+fn getAmbient(N:vec3<f32>) -> vec3<f32> {
+    let mips = textureNumLevels(cubemap);
+    let maxMip = f32(mips - 1);
+    return textureSampleLevel(cubemap, linearSampler, N, maxMip).rgb;
+}
+
+struct LightingPart
+{
+    diffuse:vec3<f32>,
+    specular:vec3<f32>,
+};
+struct Lighting
+{
+    direct:LightingPart,
+    indirect:LightingPart,
+};
+
+fn initLighting() -> Lighting {
+  var lighting: Lighting;
+  lighting.direct.diffuse = vec3<f32>(0.0);
+  lighting.direct.specular = vec3<f32>(0.0);
+  lighting.indirect.diffuse = vec3<f32>(0.0);
+  lighting.indirect.specular = vec3<f32>(0.0);
+  return lighting;
+}
+
+fn applyLighting(lighting:Lighting, color: vec4<f32>, emissive: vec3<f32>, F: f32) -> vec4<f32>
+{
+    let diffuse = lighting.direct.diffuse / PI + lighting.indirect.diffuse * (1.f - F);
+    let specular = lighting.direct.specular + lighting.indirect.specular;
+
+    return vec4(color.rgb * diffuse + specular + emissive, 1.f);
+}
+
+fn EnvironmentReflection_Global(R: vec3<f32>,F:f32) -> vec3<f32>
+{
+    let mips = textureNumLevels(cubemap);
+    let maxMip = f32(mips - 1);
+    return textureSampleLevel(cubemap, linearSampler, R, maxMip).rgb * F;
+}
+
 @fragment
 fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     let diffuse = textureSample(diffuseTexture, linearSampler, input.uv);
 
-    let emissive = textureSample(emissiveTexture, linearSampler, input.uv);
+    let emissive = textureSample(emissiveTexture, linearSampler, input.uv).rgb;
 
-    return diffuse + emissive;
+    let ambient = getAmbient(input.normal);
+
+    let F = 1.f;
+
+    var lighting = initLighting();
+    lighting.indirect.diffuse = ambient;
+
+    // todo: local probe
+    var V = cameraPos - input.world_pos.xyz;
+    let dist = length(V);
+    V /= dist;
+
+    let R = -reflect(V, input.normal);
+
+    let envmapAccumulation = EnvironmentReflection_Global(R, F);
+
+    lighting.indirect.specular += max(vec3<f32>(0.), envmapAccumulation);
+
+    let color = applyLighting(lighting, diffuse, emissive, F);
+
+    return color;
 
     // return vec4<f32>(tonemap(diffuse.rgb), diffuse.a) + emissive;
 

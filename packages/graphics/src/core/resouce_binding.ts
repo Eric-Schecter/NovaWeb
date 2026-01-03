@@ -1,3 +1,4 @@
+import { EN_RESOURCE_MISC_FLAG } from "./graphics";
 import { RenderCommandBuffer } from "./render_command_buffer";
 import { EN_TYPE, GPUResource, Sampler, WGPUTexture, WGPUBuffer } from "./resources";
 
@@ -46,7 +47,14 @@ export class ResourceBinding {
                         }
                     });
                 } else if (resource.type === EN_TYPE.TEXTURE) {
-                    entries.push({ binding: i, resource: (resource as WGPUTexture).getResource()});
+                    const texture = (resource as WGPUTexture);
+                    const descriptor: GPUTextureViewDescriptor = {};
+                    if(texture.getDesc().miscFlags==EN_RESOURCE_MISC_FLAG.TEXTURECUBE){
+                        descriptor.arrayLayerCount = 6;
+                        descriptor.dimension = 'cube';
+                        //todo: add other case
+                    }
+                    entries.push({ binding: i, resource: texture.getResource().createView(descriptor) });
                 } else {
                     throw new Error('not supported type');
                 }

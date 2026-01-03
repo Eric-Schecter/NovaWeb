@@ -1,4 +1,4 @@
-const ICOSPHERE: array<vec4<f32>, 320> = array<vec4<f32>, 320>(
+const ICOSPHERE: array<vec4<f32>, 240> = array<vec4<f32>, 240>(
   vec4(0.0, -1.0, 0.0, 1.0),
   vec4(0.42532268166542053, -0.8506541848182678, -0.30901139974594116, 1.0),
   vec4(-0.16245555877685547, -0.8506544232368469, -0.49999526143074036, 1.0),
@@ -243,8 +243,6 @@ const ICOSPHERE: array<vec4<f32>, 320> = array<vec4<f32>, 320>(
 
 struct Camera {
   view_projection: mat4x4<f32>,
-  position: vec3<f32>,
-//   _padding: f32,
 };
 
 struct Cameras {
@@ -252,16 +250,15 @@ struct Cameras {
 };
 
 @group(0) @binding(0) var<uniform> cameras: Cameras;
+@group(0) @binding(1) var<uniform> params: vec4<f32>;
 
 struct VertexInput {
   @builtin(vertex_index) vertex_id: u32,
-  @builtin(instance_index) instance_id: u32,
 };
 
 struct VertexOutput {
   @builtin(position) position: vec4<f32>,
   @location(0) normal: vec3<f32>,
-  @builtin(sample_mask) sample_mask_out: u32,
 };
 
 @vertex
@@ -269,11 +266,10 @@ fn main(input: VertexInput) -> VertexOutput
 {
     var output: VertexOutput;
 
-    let camera = cameras.cameras[input.instance_id];
+    let camera = cameras.cameras[u32(params.r)];
 
-    output.Position = camera.view_projection * vec4(ICOSPHERE[vid].xyz, 0);
-    output.Normal = ICOSPHERE[vid].xyz;
-    output.sample_mask_out = input.instance_id;
+    output.position = camera.view_projection * vec4(ICOSPHERE[input.vertex_id].xyz, 1);
+    output.normal = ICOSPHERE[input.vertex_id].xyz;
 
     return output;
 };

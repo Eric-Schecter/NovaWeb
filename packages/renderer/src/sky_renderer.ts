@@ -1,19 +1,21 @@
 import {
     BlendState, DepthStencilState, EN_BIND_FLAG, EN_BLEND, EN_BLEND_OP, EN_COLOR_WRITE,
     EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE, EN_FORMAT,
+    EN_LOAD_OP,
     EN_PRIMITIVE_TOPOLOGY, EN_RESOURCE_MISC_FLAG, EN_RESOURCE_STATE, EN_STENCIL_OP,
     EN_TEX_TYPE, EN_USAGE, getFormatStride, GraphicsDevice, GraphicsPipeline, RasterizerState,
+    RenderPassImage,
     SubresourceData, TextureDesc, WGPUBuffer, WGPUTexture
 } from "graphics";
 import { Renderer } from "./renderer";
 import { RenderCommandBuffer } from "graphics/src/core/render_command_buffer";
-import { mat4, vec3 } from "gl-matrix";
+import { mat4, vec3, vec4, glMatrix } from "gl-matrix";
 import HDRjs from 'hdr.js';
 
 export class SkyRenderer extends Renderer {
     private _envTexture: WGPUTexture;
-    // private _envrenderingColorTexture: WGPUTexture;
-    // private _envrenderingDepthTexture: WGPUTexture;
+    private _envrenderingColorTexture: WGPUTexture;
+    private _envrenderingDepthTexture: WGPUTexture;
 
     private _cameraUniformBuffer: WGPUBuffer;
 
@@ -21,12 +23,25 @@ export class SkyRenderer extends Renderer {
 
     private _skyPipeline: GraphicsPipeline;
 
-    // private _skyEnvPipeline: GraphicsPipeline;
+    private _skyEnvPipeline: GraphicsPipeline;
+
+    private _camerasUniformBuffer: WGPUBuffer;
+
+    private _camerasUniform = new Float32Array(16 * 6);
+
+    private _paramsUniforms: WGPUBuffer[] = [];
 
     public constructor(graphicsDevice: GraphicsDevice) {
         super(graphicsDevice);
         this._cameraUniformBuffer = this._setupUniformBuffer(Array.from(this._cameraUniform), 'camera');
+        this._camerasUniformBuffer = this._setupUniformBuffer(Array.from(this._camerasUniform), 'cameras');
+        for (let i = 0; i < 6; i++) {
+            const uniform = new Float32Array(4);
+            uniform.set(vec4.fromValues(i, 0, 0, 0));
+            this._paramsUniforms.push(this._setupUniformBuffer(Array.from(uniform)));
+        }
         this._setupPipeline();
+        this._setupEnvCameras();
     }
 
     public async load(url: string) {
@@ -64,7 +79,9 @@ export class SkyRenderer extends Renderer {
                 rowRitch: width * getFormatStride(desc.format),
                 slicePitch: 0
             };
-            this._envTexture = this._graphicsDevie.createTexture(desc, [data]);
+            this._envTexture = this._graphicsDevice.createTexture(desc, [data]);
+
+            this._createCubeMap();
         }
     }
 
@@ -78,21 +95,25 @@ export class SkyRenderer extends Renderer {
     }
 
     public renderEnvMap(cmd: RenderCommandBuffer) {
-        // if (this._envTexture) {
-        //     const cmd = this._graphicsDevie.beginCommand('cmd0');
-        //     this._graphicsDevie.beginEvent(cmd, "render envmap");
-        //     this._graphicsDevie.beginRenderPass(cmd, [
-        //         RenderPassImage.renderTarget(this._envrenderingColorTexture),
-        //         RenderPassImage.depthStencil(this._envrenderingDepthTexture)
-        //     ]);
-        //     this._graphicsDevie.bindPipeline(cmd, this._skyEnvPipeline);
-        //     this._graphicsDevie.bindResource(cmd, this._cameras, 1);
-        //     this._graphicsDevie.bindResource(cmd, this._envTexture, 2);
-        //     this._graphicsDevie.bindSampler(cmd, this._sampler, 2);
-        //     this._graphicsDevie.drawInstanced(cmd, 240, 6, 0, 0);
-        //     this._graphicsDevie.endRenderPass(cmd);
-        //     this._graphicsDevie.endEvent(cmd);
-        // }
+        if (this._envTexture) {
+            this._setupEnvCameras();
+
+            this._graphicsDevice.beginEvent(cmd, "render envmap");
+            for (let i = 0; i < 6; i++) {
+                this._graphicsDevice.beginRenderPass(cmd, [
+                    RenderPassImage.renderTarget({ resource: this._envrenderingColorTexture, load_op: EN_LOAD_OP.CLEAR, subresource_RTV: i }),
+                    RenderPassImage.depthStencil({ resource: this._envrenderingDepthTexture, load_op: EN_LOAD_OP.CLEAR, subresource_DSV: i })
+                ]);
+                this._graphicsDevice.bindPipeline(cmd, this._skyEnvPipeline);
+                this._graphicsDevice.bindResource(cmd, this._camerasUniformBuffer, 0);
+                this._graphicsDevice.bindResource(cmd, this._paramsUniforms[i], 1);
+                this._graphicsDevice.bindResource(cmd, this._envTexture, 2);
+                this._graphicsDevice.bindSampler(cmd, this._sampler, 3);
+                this._graphicsDevice.drawInstanced(cmd, 240, 1, 0, 0);
+                this._graphicsDevice.endRenderPass(cmd);
+            }
+            this._graphicsDevice.endEvent(cmd);
+        }
 
         // todo: mipmap
     }
@@ -101,11 +122,90 @@ export class SkyRenderer extends Renderer {
         if (!this._skyPipeline) {
             return;
         }
-        this._graphicsDevie.bindPipeline(cmd, this._skyPipeline);
-        this._graphicsDevie.bindSampler(cmd, this._sampler, 0);
-        this._graphicsDevie.bindResource(cmd, this._envTexture, 1);
-        this._graphicsDevie.bindResource(cmd, this._cameraUniformBuffer, 2);
-        this._graphicsDevie.draw(cmd, 3);
+        this._graphicsDevice.bindPipeline(cmd, this._skyPipeline);
+        this._graphicsDevice.bindSampler(cmd, this._sampler, 0);
+        this._graphicsDevice.bindResource(cmd, this._envTexture, 1);
+        this._graphicsDevice.bindResource(cmd, this._cameraUniformBuffer, 2);
+        this._graphicsDevice.draw(cmd, 3);
+    }
+
+    public get envrenderingColorTexture() {
+        return this._envrenderingColorTexture;
+    }
+
+    private _createCubeMap() {
+        const resolution = 64;
+        {
+            const texDesc: TextureDesc = {
+                type: EN_TEX_TYPE.TEXTURE_2D,
+                arraySize: 6,
+                width: resolution,
+                height: resolution,
+                usage: EN_USAGE.DEFAULT,
+                layout: EN_RESOURCE_STATE.SHADER_RESOURCE,
+                miscFlags: EN_RESOURCE_MISC_FLAG.TEXTURECUBE,
+                sampleCount: 1,
+
+                depth: 1,
+                clear: { depth: 1, stencil: 0 },
+                mipLevels: 1,
+                bindFlags: EN_BIND_FLAG.RENDER_TARGET | EN_BIND_FLAG.DEPTH_STENCIL | EN_BIND_FLAG.SHADER_RESOURCE,
+                format: EN_FORMAT.D16_UNORM,
+                name: "env depth texture",
+            };
+
+            this._envrenderingDepthTexture = this._graphicsDevice.createTexture(texDesc);
+        }
+        {
+            const texDesc: TextureDesc = {
+                type: EN_TEX_TYPE.TEXTURE_2D,
+                arraySize: 6,
+                width: resolution,
+                height: resolution,
+                usage: EN_USAGE.DEFAULT,
+                layout: EN_RESOURCE_STATE.SHADER_RESOURCE,
+                miscFlags: EN_RESOURCE_MISC_FLAG.TEXTURECUBE,
+                sampleCount: 1,
+
+                depth: 1,
+                clear: { color: vec4.create() },
+                mipLevels: 1, // todo
+                bindFlags: EN_BIND_FLAG.RENDER_TARGET | EN_BIND_FLAG.UNORDERED_ACCESS | EN_BIND_FLAG.SHADER_RESOURCE,
+                format: EN_FORMAT.R32G32B32A32_FLOAT,
+                name: "env color texture",
+            };
+
+            this._envrenderingColorTexture = this._graphicsDevice.createTexture(texDesc);
+        }
+    }
+
+    private _setupEnvCameras() {
+        const E = vec3.create();
+
+        const dirs = [
+            vec3.fromValues(1, 0, 0),
+            vec3.fromValues(-1, 0, 0),
+            vec3.fromValues(0, 1, 0),
+            vec3.fromValues(0, -1, 0),
+            vec3.fromValues(0, 0, 1),
+            vec3.fromValues(0, 0, -1)];
+        const ups = [
+            vec3.fromValues(0, -1, 0),
+            vec3.fromValues(0, -1, 0),
+            vec3.fromValues(0, 0, 1),
+            vec3.fromValues(0, 0, -1),
+            vec3.fromValues(0, -1, 0),
+            vec3.fromValues(0, -1, 0)];
+
+        for (let i = 0; i < dirs.length; i++) {
+            const V = mat4.lookAt(mat4.create(), E, dirs[i], ups[i]);
+            const { width, height } = this._graphicsDevice.canvas;
+            const P = mat4.perspectiveZO(mat4.create(), glMatrix.toRadian(90), width / height, 0, 1);
+
+            this._camerasUniform.set(mat4.mul(mat4.create(), P, V), i * 16);
+        }
+
+        this._camerasUniformBuffer.update(this._camerasUniform);
     }
 
     private async _setupPipeline() {
@@ -165,9 +265,12 @@ export class SkyRenderer extends Renderer {
         };
 
         {
-            const [vsFullScreen, psStaticSky] = await Promise.all([this._graphicsDevie.createShader('shaders/fullscreen_vs.wgsl'), this._graphicsDevie.createShader('shaders/sky/sky_static_ps.wgsl')]);
+            const [vsFullScreen, psStaticSky] = await Promise.all([
+                this._graphicsDevice.createShader('shaders/fullscreen_vs.wgsl'),
+                this._graphicsDevice.createShader('shaders/sky/sky_static_ps.wgsl')
+            ]);
 
-            this._skyPipeline = this._graphicsDevie.createPipeline({
+            this._skyPipeline = this._graphicsDevice.createPipeline({
                 vs: vsFullScreen,
                 ps: psStaticSky,
                 topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
@@ -183,23 +286,26 @@ export class SkyRenderer extends Renderer {
             });
         }
 
-        // {
-        //     const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/sky/envmap_sky_static_vs.wgsl'), this._graphicsDevie.createShader('shaders/sky/envmap_sky_static_ps.wgsl')]);
+        {
+            const [vs, ps] = await Promise.all([
+                this._graphicsDevice.createShader('shaders/sky/envmap_sky_static_vs.wgsl'),
+                this._graphicsDevice.createShader('shaders/sky/envmap_sky_static_ps.wgsl')
+            ]);
 
-        //     this._skyEnvPipeline = this._graphicsDevie.createPipeline({
-        //         vs,
-        //         ps,
-        //         topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
+            this._skyEnvPipeline = this._graphicsDevice.createPipeline({
+                vs,
+                ps,
+                topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
 
-        //         bs,
-        //         rs,
-        //         dss,
+                bs,
+                rs,
+                dss,
 
-        //         patchControlPoints: 1,
+                patchControlPoints: 1,
 
-        //         sampleMask: 0xFFFFFFFF,
-        //         name: 'sky env map',
-        //     });
-        // }
+                sampleMask: 0xFFFFFFFF,
+                name: 'sky env map',
+            });
+        }
     }
 }

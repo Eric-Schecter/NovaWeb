@@ -27,6 +27,8 @@ export class SceneRenderer extends Renderer {
 
     private _modelMatrixBuffer: WGPUBuffer;
 
+    private _cameraPosBuffer: WGPUBuffer;
+
     private _needUpdate = true;
 
     private _colorTexture: WGPUTexture;
@@ -48,6 +50,8 @@ export class SceneRenderer extends Renderer {
     private _emissiveTexture?: WGPUTexture;
     private _metallicRoughnessTexture?: WGPUTexture;
 
+    private _alwaysUpdate = true;
+
     private _skyRenderer: SkyRenderer;
 
     public constructor(graphicsDevice: GraphicsDevice) {
@@ -60,17 +64,18 @@ export class SceneRenderer extends Renderer {
         this._skyRenderer.load('images/HDR_Light_Studio_Free_HDRI_Design_14.hdr');
         this._createMSAATextures();
 
-        const { width, height } = this._graphicsDevie.canvas;
-        mat4.perspective(this._projMatrix, 45, width / height, 0.1, 1000.0);
+        const { width, height } = this._graphicsDevice.canvas;
+        mat4.perspectiveZO(this._projMatrix, 45, width / height, 0.1, 1000.0);
+
+        this._controller = new ArcBallController(this._graphicsDevice.canvas);
 
         this._viewMatrixBuffer = this._setupUniformBuffer(Array.from(mat4.create()), 'view matrix');
         this._projMatrixBuffer = this._setupUniformBuffer(Array.from(this._projMatrix), 'proj matrix');
         this._modelMatrixBuffer = this._setupUniformBuffer(Array.from(this._modelMatrix), 'model matrix');
-
-        this._controller = new ArcBallController(this._graphicsDevie.canvas);
+        this._cameraPosBuffer = this._setupUniformBuffer(Array.from(this._controller.pos), 'camera pos');
 
         const observer = new ResizeObserver(entries => {
-            const { limits: { maxTextureDimension2D } } = this._graphicsDevie;
+            const { limits: { maxTextureDimension2D } } = this._graphicsDevice;
             for (const entry of entries) {
                 const canvas = entry.target as HTMLCanvasElement;
                 const width = entry.contentBoxSize[0].inlineSize;
@@ -88,13 +93,15 @@ export class SceneRenderer extends Renderer {
 
             this._needUpdate = true;
         });
-        observer.observe(this._graphicsDevie.canvas);
+        observer.observe(this._graphicsDevice.canvas);
     }
 
     public update() {
         if (this._controller.needUpdate) {
             const view = this._controller.getMatrix();
             this._viewMatrixBuffer.update(new Float32Array(view));
+
+            this._cameraPosBuffer.update(new Float32Array(this._controller.pos));
 
             this._skyRenderer.update(this._controller.pos, view, this._projMatrix);
 
@@ -108,37 +115,41 @@ export class SceneRenderer extends Renderer {
 
         if (this._needUpdate) {
             if (this._pipeline && this._vertexBuffers.length && this._indexBuffer && this._diffuseTexture && this._emissiveTexture && this._normalTexture) {
-                const cmd = this._graphicsDevie.beginCommand('cmd2');
-                this._graphicsDevie.beginEvent(cmd, 'render mesh');
-                this._graphicsDevie.beginRenderPassSC(cmd,
-                    RenderPassImage.renderTarget(this._colorTexture, EN_LOAD_OP.CLEAR),
-                    RenderPassImage.depthStencil(this._depthStencilTexture, EN_LOAD_OP.CLEAR)
+                const cmd = this._graphicsDevice.beginCommand('cmd2');
+
+                this._skyRenderer.renderEnvMap(cmd);
+
+                this._graphicsDevice.beginEvent(cmd, 'render mesh');
+                this._graphicsDevice.beginRenderPassSC(cmd,
+                    RenderPassImage.renderTarget({ resource: this._colorTexture, load_op: EN_LOAD_OP.CLEAR }),
+                    RenderPassImage.depthStencil({ resource: this._depthStencilTexture, load_op: EN_LOAD_OP.CLEAR })
                 );
 
-                this._graphicsDevie.bindPipeline(cmd, this._pipeline);
-                this._graphicsDevie.bindVertexBuffers(cmd, this._vertexBuffers, 0);
-                this._graphicsDevie.bindIndexBuffer(cmd, this._indexBuffer, EN_INDEX_BUFFER_FORMAT.UINT32, 0);
-                this._graphicsDevie.bindResource(cmd, this._viewMatrixBuffer, 0);
-                this._graphicsDevie.bindResource(cmd, this._projMatrixBuffer, 1);
-                this._graphicsDevie.bindResource(cmd, this._modelMatrixBuffer, 2);
-                this._graphicsDevie.bindSampler(cmd, this._sampler, 3);
-                this._graphicsDevie.bindResource(cmd, this._diffuseTexture, 4);
-                this._graphicsDevie.bindResource(cmd, this._emissiveTexture, 5);
-                // this._graphicsDevie.bindResource(cmd, this._normalTexture, 6);
-                // this._graphicsDevie.bindResource(cmd, this._diffuseTexture, 4);
-                // this._graphicsDevie.bindResource(cmd, this._envTexture, 4);
-                this._graphicsDevie.drawIndexed(cmd, this._indexBuffer.getDesc().count);
+                this._graphicsDevice.bindPipeline(cmd, this._pipeline);
+                this._graphicsDevice.bindVertexBuffers(cmd, this._vertexBuffers, 0);
+                this._graphicsDevice.bindIndexBuffer(cmd, this._indexBuffer, EN_INDEX_BUFFER_FORMAT.UINT32, 0);
+                this._graphicsDevice.bindResource(cmd, this._viewMatrixBuffer, 0);
+                this._graphicsDevice.bindResource(cmd, this._projMatrixBuffer, 1);
+                this._graphicsDevice.bindResource(cmd, this._modelMatrixBuffer, 2);
+                this._graphicsDevice.bindSampler(cmd, this._sampler, 3);
+                this._graphicsDevice.bindResource(cmd, this._diffuseTexture, 4);
+                this._graphicsDevice.bindResource(cmd, this._emissiveTexture, 5);
+                // this._graphicsDevice.bindResource(cmd, this._normalTexture, 6);
+                // this._graphicsDevice.bindResource(cmd, this._diffuseTexture, 4);
+                this._graphicsDevice.bindResource(cmd, this._skyRenderer.envrenderingColorTexture, 6);
+                this._graphicsDevice.bindResource(cmd, this._cameraPosBuffer, 7);
+                this._graphicsDevice.drawIndexed(cmd, this._indexBuffer.getDesc().count);
 
                 this._skyRenderer.render(cmd);
 
-                this._graphicsDevie.endRenderPass(cmd);
-                this._graphicsDevie.endEvent(cmd);
+                this._graphicsDevice.endRenderPass(cmd);
+                this._graphicsDevice.endEvent(cmd);
             }
 
-            this._graphicsDevie.submit();
+            this._graphicsDevice.submit();
         }
 
-        this._needUpdate = false;
+        this._needUpdate = this._alwaysUpdate;
 
         requestAnimationFrame(() =>
             this.render()
@@ -153,7 +164,7 @@ export class SceneRenderer extends Renderer {
 
     private async _setupPipeline() {
         {
-            const [vs, ps] = await Promise.all([this._graphicsDevie.createShader('shaders/mesh_vs.wgsl'), this._graphicsDevie.createShader('shaders/mesh_ps.wgsl')]);
+            const [vs, ps] = await Promise.all([this._graphicsDevice.createShader('shaders/mesh_vs.wgsl'), this._graphicsDevice.createShader('shaders/mesh_ps.wgsl')]);
 
             const il: InputLayout = {
                 elements: [
@@ -240,7 +251,7 @@ export class SceneRenderer extends Renderer {
                 independentBlendEnable: false,
             };
 
-            this._pipeline = this._graphicsDevie.createPipeline({
+            this._pipeline = this._graphicsDevice.createPipeline({
                 vs,
                 ps,
                 topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
@@ -305,7 +316,7 @@ export class SceneRenderer extends Renderer {
             slicePitch: width * height * stride
         };
 
-        const res = this._graphicsDevie.createTexture(desc, [data]);
+        const res = this._graphicsDevice.createTexture(desc, [data]);
         imageBitmap.close();
 
         this._needUpdate = true;
@@ -358,12 +369,12 @@ export class SceneRenderer extends Renderer {
     }
 
     private _createMSAATextures() {
-        const width = this._graphicsDevie.canvas.width;
-        const height = this._graphicsDevie.canvas.height;
+        const width = this._graphicsDevice.canvas.width;
+        const height = this._graphicsDevice.canvas.height;
         const sampleCount = 4;
 
         {
-            this._colorTexture = this._graphicsDevie.createTexture({
+            this._colorTexture = this._graphicsDevice.createTexture({
                 type: EN_TEX_TYPE.TEXTURE_2D,
                 width,
                 height,
@@ -382,7 +393,7 @@ export class SceneRenderer extends Renderer {
         }
 
         {
-            this._depthStencilTexture = this._graphicsDevie.createTexture({
+            this._depthStencilTexture = this._graphicsDevice.createTexture({
                 type: EN_TEX_TYPE.TEXTURE_2D,
                 width,
                 height,
@@ -421,7 +432,7 @@ export class SceneRenderer extends Renderer {
             count: vertexData.byteLength / Float32Array.BYTES_PER_ELEMENT,
         }
 
-        return this._graphicsDevie.createBuffer(desc, vertexData);
+        return this._graphicsDevice.createBuffer(desc, vertexData);
     }
 
     private createIndexBuffer(indices: Accessor): WGPUBuffer {
@@ -442,6 +453,6 @@ export class SceneRenderer extends Renderer {
             count: indexData.byteLength / Uint32Array.BYTES_PER_ELEMENT,
         }
 
-        return this._graphicsDevie.createBuffer(desc, indexData);
+        return this._graphicsDevice.createBuffer(desc, indexData);
     }
 }
