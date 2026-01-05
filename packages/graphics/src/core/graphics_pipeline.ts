@@ -56,7 +56,7 @@ export class GraphicsPipeline {
             label: name,
             layout: 'auto',
             vertex: {
-                module: vs.getResource(),
+                module: vs.resource,
                 entryPoint: 'main',
                 buffers: vertexInput,
             },
@@ -74,11 +74,11 @@ export class GraphicsPipeline {
         }
     }
 
-    public getDesc(): PipelineDesc {
+    public get desc(): PipelineDesc {
         return this._desc;
     }
 
-    public getResource(): GPURenderPipeline | undefined {
+    public get resource(): GPURenderPipeline | undefined {
         return this._pipeline;
     }
 
@@ -143,7 +143,7 @@ export class GraphicsPipeline {
 
         if (ps) {
             this._pipelineInfo.fragment = {
-                module: ps.getResource(),
+                module: ps.resource,
                 entryPoint: 'main',
                 targets: colorTargets,
             };

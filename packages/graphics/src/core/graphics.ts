@@ -1456,3 +1456,29 @@ export function convertStoreOp(storeOp: EN_STORE_OP): GPUStoreOp {
         case EN_STORE_OP.DONTCARE: return 'discard';
     }
 }
+
+export function alignTo(value: number, alignment: number) {
+    return ((value + alignment - 1) / alignment) * alignment;
+}
+
+// todo: requiredAlignment default to be 16?
+export function getMipCount(
+    width: number, height: number, depth = 1, minDimension = 1, requiredAlignment = 1) {
+    let mips = 1;
+    while (width > minDimension || height > minDimension || depth > minDimension) {
+        width = Math.max(minDimension, width >> 1);
+        height = Math.max(minDimension, height >> 1);
+        depth = Math.max(minDimension, depth >> 1);
+        if (
+            alignTo(width, requiredAlignment) != width || alignTo(height, requiredAlignment) != height
+            || alignTo(depth, requiredAlignment) != depth) {
+            break;
+        }
+        mips++;
+    }
+    return mips;
+}
+
+export function hasFlag(usage: number, flag: number) {
+    return (usage & flag) === flag;
+}

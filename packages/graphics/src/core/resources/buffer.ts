@@ -92,15 +92,15 @@ export class WGPUBuffer extends GPUResource {
         );
     }
 
-    public getDesc(): GPUBufferDesc {
+    public get desc(): GPUBufferDesc {
         return this._desc;
+    }
+
+    public get resource(): GPUBuffer {
+        return this._resource;
     }
 
     public destroy(): void {
         this._resource.destroy();
-    }
-
-    public getResource(): GPUBuffer {
-        return this._resource;
     }
 }

@@ -17,4 +17,6 @@ export class RenderCommandBuffer {
     public renderPassInfo?: RenderPassInfo;
 
     public binder = new ResourceBinding();
+
+    public needUpdate = false;
 }

@@ -1,16 +1,16 @@
 import {
     BlendState, DepthStencilState, EN_BIND_FLAG, EN_BLEND, EN_BLEND_OP, EN_COLOR_WRITE,
     EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE, EN_FORMAT,
-    EN_LOAD_OP,
+    EN_LOAD_OP, EN_SUBRESOURCE_TYPE, RenderPassImage,
     EN_PRIMITIVE_TOPOLOGY, EN_RESOURCE_MISC_FLAG, EN_RESOURCE_STATE, EN_STENCIL_OP,
-    EN_TEX_TYPE, EN_USAGE, getFormatStride, GraphicsDevice, GraphicsPipeline, RasterizerState,
-    RenderPassImage,
+    EN_TEX_TYPE, EN_USAGE, getFormatStride, getMipCount, GraphicsDevice, GraphicsPipeline, RasterizerState,
     SubresourceData, TextureDesc, WGPUBuffer, WGPUTexture
 } from "graphics";
 import { Renderer } from "./renderer";
 import { RenderCommandBuffer } from "graphics/src/core/render_command_buffer";
 import { mat4, vec3, vec4, glMatrix } from "gl-matrix";
 import HDRjs from 'hdr.js';
+import { MipmapGenerator } from "./mipmap_generator";
 
 export class SkyRenderer extends Renderer {
     private _envTexture: WGPUTexture;
@@ -94,28 +94,29 @@ export class SkyRenderer extends Renderer {
         }
     }
 
-    public renderEnvMap(cmd: RenderCommandBuffer) {
-        if (this._envTexture) {
-            this._setupEnvCameras();
-
-            this._graphicsDevice.beginEvent(cmd, "render envmap");
-            for (let i = 0; i < 6; i++) {
-                this._graphicsDevice.beginRenderPass(cmd, [
-                    RenderPassImage.renderTarget({ resource: this._envrenderingColorTexture, load_op: EN_LOAD_OP.CLEAR, subresource_RTV: i }),
-                    RenderPassImage.depthStencil({ resource: this._envrenderingDepthTexture, load_op: EN_LOAD_OP.CLEAR, subresource_DSV: i })
-                ]);
-                this._graphicsDevice.bindPipeline(cmd, this._skyEnvPipeline);
-                this._graphicsDevice.bindResource(cmd, this._camerasUniformBuffer, 0);
-                this._graphicsDevice.bindResource(cmd, this._paramsUniforms[i], 1);
-                this._graphicsDevice.bindResource(cmd, this._envTexture, 2);
-                this._graphicsDevice.bindSampler(cmd, this._sampler, 3);
-                this._graphicsDevice.drawInstanced(cmd, 240, 1, 0, 0);
-                this._graphicsDevice.endRenderPass(cmd);
-            }
-            this._graphicsDevice.endEvent(cmd);
+    public renderEnvMap(cmd: RenderCommandBuffer, mipmapGenerator: MipmapGenerator) {
+        if (!this._envTexture) {
+            return;
         }
+        this._setupEnvCameras();
 
-        // todo: mipmap
+        this._graphicsDevice.beginEvent(cmd, "render envmap");
+        for (let i = 0; i < 6; i++) {
+            this._graphicsDevice.beginRenderPass(cmd, [
+                RenderPassImage.renderTarget({ resource: this._envrenderingColorTexture, load_op: EN_LOAD_OP.CLEAR, subresource_RTV: i }),
+                RenderPassImage.depthStencil({ resource: this._envrenderingDepthTexture, load_op: EN_LOAD_OP.CLEAR, subresource_DSV: i })
+            ]);
+            this._graphicsDevice.bindPipeline(cmd, this._skyEnvPipeline);
+            this._graphicsDevice.bindResource(cmd, this._camerasUniformBuffer, 0);
+            this._graphicsDevice.bindResource(cmd, this._paramsUniforms[i], 1);
+            this._graphicsDevice.bindResource(cmd, this._envTexture, 2);
+            this._graphicsDevice.bindSampler(cmd, this._sampler, 3);
+            this._graphicsDevice.drawInstanced(cmd, 240, 1, 0, 0);
+            this._graphicsDevice.endRenderPass(cmd);
+        }
+        this._graphicsDevice.endEvent(cmd);
+
+        mipmapGenerator.run(cmd, this._envrenderingColorTexture);
     }
 
     public render(cmd: RenderCommandBuffer) {
@@ -169,13 +170,20 @@ export class SkyRenderer extends Renderer {
 
                 depth: 1,
                 clear: { color: vec4.create() },
-                mipLevels: 1, // todo
+                mipLevels: getMipCount(resolution, resolution, 1, 16),
                 bindFlags: EN_BIND_FLAG.RENDER_TARGET | EN_BIND_FLAG.UNORDERED_ACCESS | EN_BIND_FLAG.SHADER_RESOURCE,
                 format: EN_FORMAT.R32G32B32A32_FLOAT,
                 name: "env color texture",
             };
 
             this._envrenderingColorTexture = this._graphicsDevice.createTexture(texDesc);
+
+            for (let i = 0; i < texDesc.mipLevels; i++) {
+                this._graphicsDevice.createSubresource(
+                    this._envrenderingColorTexture, EN_SUBRESOURCE_TYPE.SRV, 0, texDesc.arraySize, i, 1);
+                this._graphicsDevice.createSubresource(
+                    this._envrenderingColorTexture, EN_SUBRESOURCE_TYPE.UAV, 0, texDesc.arraySize, i, 1);
+            }
         }
     }
 

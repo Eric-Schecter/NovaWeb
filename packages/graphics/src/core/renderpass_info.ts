@@ -15,7 +15,7 @@ export class RenderPassInfo {
     public constructor(a: RenderPassImage[] | EN_FORMAT, b?: EN_FORMAT) {
         if (Array.isArray(a)) {
             for (const image of a) {
-                const desc = image.texture.getDesc();
+                const { desc } = image.texture;
                 switch (image.type) {
                     case EN_RENDERTARGET_TYPE.RENDERTARGET:
                         this.rtFormats.push(desc.format);

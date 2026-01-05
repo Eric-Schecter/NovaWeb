@@ -3,6 +3,7 @@ import {
     EN_GRAPHICSDEVICE_CAPABILITY,
     // EN_IMAGE_ASPECT,
     EN_INDEX_BUFFER_FORMAT,
+    EN_SUBRESOURCE_TYPE,
     // EN_SUBRESOURCE_TYPE,
     Rect,
     SubresourceData,
@@ -30,7 +31,7 @@ export interface IGraphicsDevice {
 
     createPipeline(desc: PipelineDesc, renderPassInfo?: RenderPassInfo): GraphicsPipeline;
 
-    createComputePipeline(shader: Shader): ComputePipeline;
+    createComputePipeline(path: string): Promise<ComputePipeline>;
 
     wait(): Promise<void>;
 
@@ -70,19 +71,14 @@ export interface IGraphicsDevice {
     //  BindDepthBounds(float min_bounds, float max_bounds, std::shared_ptr<RenderCommandBuffer> cmd) ;
     // createSubresource(buffer: WGPUBuffer, type: EN_SUBRESOURCE_TYPE, offset: number, size: number, format: EN_FORMAT): void;
 
-    // createSubresource(
-    //     texture: Texture,
-    //     type: EN_SUBRESOURCE_TYPE,
-    //     firstSlice: number,
-    //     sliceCount: number,
-    //     firstMip: number,
-    //     mipCount: number,
-    //     format: EN_FORMAT,
-    //     aspect: EN_IMAGE_ASPECT,
-    //     swizzle: Swizzle,
-    // ): number;
-
-    pushConstants(cmd: RenderCommandBuffer, data: any, size: number, offset: number): void;
+    createSubresource(
+        texture: WGPUTexture,
+        type: EN_SUBRESOURCE_TYPE,
+        firstSlice: number,
+        sliceCount: number,
+        firstMip: number,
+        mipCount: number,
+    ): void;
 
     draw(cmd: RenderCommandBuffer, vertexCount: number, startVertexLocation: number): void;
 

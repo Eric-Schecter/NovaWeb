@@ -15,11 +15,11 @@ export class Shader {
         return new Shader(code, path, device, layoutBindings);
     }
 
-    public getResource(): GPUShaderModule {
+    public get resource(): GPUShaderModule {
         return this._shaderModule;
     }
 
-    public getLayoutBindings(): GPUBindGroupLayoutEntry[] {
+    public get layoutBindings(): GPUBindGroupLayoutEntry[] {
         return this._layoutBindings;
     }
 }

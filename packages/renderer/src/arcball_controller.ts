@@ -5,7 +5,7 @@ export class ArcBallController {
 
     private _focus = vec3.fromValues(0, 0, 0);
 
-    private _pos = vec3.fromValues(1.5, 1, 1.5);
+    private _pos = vec3.fromValues(2, 1.5, 2);
 
     private _preMousePos = vec2.create();
 
@@ -88,23 +88,10 @@ export class ArcBallController {
 
         mat4.invert(this._viewMatrixInv, viewMatrix);
 
-        this._up = vec3.fromValues(
-            this._viewMatrixInv[4],
-            this._viewMatrixInv[5],
-            this._viewMatrixInv[6]
-        );
+        this._up = this._getUp(this._viewMatrixInv);
+        this._pos = this._getPos(this._viewMatrixInv);
+        const focus = this._getFocus(this._viewMatrixInv);
 
-        this._pos = vec3.fromValues(
-            this._viewMatrixInv[12],
-            this._viewMatrixInv[13],
-            this._viewMatrixInv[14]
-        );
-
-        const focus = vec3.fromValues(
-            this._viewMatrixInv[8],
-            this._viewMatrixInv[9],
-            this._viewMatrixInv[10]
-        );
         const dis = vec3.len(vec3.sub(vec3.create(), this._focus, this._pos));
         vec3.sub(this._focus, this._pos, vec3.scale(vec3.create(), focus, dis));
 
@@ -141,6 +128,18 @@ export class ArcBallController {
         this._motion = vec4.fromValues(delta[0], delta[1], 0, 0);
 
         this._needUpdate = true;
+    }
+
+    private _getUp(mat: mat4) {
+        return vec3.fromValues(mat[4], mat[5], mat[6]);
+    }
+
+    private _getFocus(mat: mat4) {
+        return vec3.fromValues(mat[8], mat[9], mat[10]);
+    }
+
+    private _getPos(mat: mat4) {
+        return vec3.fromValues(mat[12], mat[13], mat[14]);
     }
 
     private _reset() {

@@ -13,6 +13,7 @@ import { mat4, vec4 } from 'gl-matrix';
 import { ArcBallController } from './arcball_controller';
 import { SkyRenderer } from './sky_renderer';
 import { Renderer } from './renderer';
+import { MipmapGenerator } from './mipmap_generator';
 
 export class SceneRenderer extends Renderer {
     private _pipeline?: GraphicsPipeline;
@@ -54,14 +55,17 @@ export class SceneRenderer extends Renderer {
 
     private _skyRenderer: SkyRenderer;
 
+    private _mipmapGenerator: MipmapGenerator;
+
     public constructor(graphicsDevice: GraphicsDevice) {
         super(graphicsDevice);
 
         this._skyRenderer = new SkyRenderer(graphicsDevice);
+        this._mipmapGenerator = new MipmapGenerator(graphicsDevice);
 
         this._setupPipeline();
         this._loadModel('models/DamagedHelmet/DamagedHelmet.gltf');
-        this._skyRenderer.load('images/HDR_Light_Studio_Free_HDRI_Design_14.hdr');
+        this._skyRenderer.load('images/birchwood_4k.hdr');
         this._createMSAATextures();
 
         const { width, height } = this._graphicsDevice.canvas;
@@ -114,10 +118,13 @@ export class SceneRenderer extends Renderer {
         this.update();
 
         if (this._needUpdate) {
-            if (this._pipeline && this._vertexBuffers.length && this._indexBuffer && this._diffuseTexture && this._emissiveTexture && this._normalTexture) {
-                const cmd = this._graphicsDevice.beginCommand('cmd2');
+            if (this._pipeline && this._vertexBuffers.length
+                && this._indexBuffer && this._diffuseTexture
+                && this._emissiveTexture && this._normalTexture
+                && this._metallicRoughnessTexture && this._occlusionTexture) {
+                const cmd = this._graphicsDevice.beginCommand();
 
-                this._skyRenderer.renderEnvMap(cmd);
+                this._skyRenderer.renderEnvMap(cmd, this._mipmapGenerator);
 
                 this._graphicsDevice.beginEvent(cmd, 'render mesh');
                 this._graphicsDevice.beginRenderPassSC(cmd,
@@ -134,11 +141,12 @@ export class SceneRenderer extends Renderer {
                 this._graphicsDevice.bindSampler(cmd, this._sampler, 3);
                 this._graphicsDevice.bindResource(cmd, this._diffuseTexture, 4);
                 this._graphicsDevice.bindResource(cmd, this._emissiveTexture, 5);
-                // this._graphicsDevice.bindResource(cmd, this._normalTexture, 6);
-                // this._graphicsDevice.bindResource(cmd, this._diffuseTexture, 4);
-                this._graphicsDevice.bindResource(cmd, this._skyRenderer.envrenderingColorTexture, 6);
-                this._graphicsDevice.bindResource(cmd, this._cameraPosBuffer, 7);
-                this._graphicsDevice.drawIndexed(cmd, this._indexBuffer.getDesc().count);
+                this._graphicsDevice.bindResource(cmd, this._normalTexture, 6);
+                this._graphicsDevice.bindResource(cmd, this._metallicRoughnessTexture, 7);
+                this._graphicsDevice.bindResource(cmd, this._occlusionTexture, 8);
+                this._graphicsDevice.bindResource(cmd, this._skyRenderer.envrenderingColorTexture, 9);
+                this._graphicsDevice.bindResource(cmd, this._cameraPosBuffer, 10);
+                this._graphicsDevice.drawIndexed(cmd, this._indexBuffer.desc.count);
 
                 this._skyRenderer.render(cmd);
 
@@ -339,6 +347,20 @@ export class SceneRenderer extends Renderer {
             this._occlusionTexture = await this._createTexture(material.getOcclusionTexture());
             this._emissiveTexture = await this._createTexture(material.getEmissiveTexture());
             this._metallicRoughnessTexture = await this._createTexture(material.getMetallicRoughnessTexture());
+
+            const baseColor = material.getBaseColorFactor();
+            const metallic = material.getMetallicFactor();
+            const roughness = material.getRoughnessFactor();
+            console.log(baseColor, roughness, metallic);
+
+            const specGlossExtension = material.getExtension('KHR_materials_pbrSpecularGlossiness');
+            if (specGlossExtension) {
+                console.log('  This material uses the Specular/Glossiness workflow.');
+                // const diffuseFactor = specGlossExtension.getDiffuseFactor();
+                // const specularFactor = specGlossExtension.getSpecularFactor();
+                // console.log('  Diffuse Factor:', diffuseFactor);
+                // console.log('  Specular Factor:', specularFactor);
+            }
         })
 
         rootNode.listMeshes().forEach(mesh => {
