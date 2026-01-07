@@ -1,9 +1,6 @@
 import { EN_RESOURCE_MISC_FLAG, EN_TEX_TYPE, GraphicsDevice, WGPUBuffer, WGPUTexture, ComputePipeline, RenderCommandBuffer } from "graphics";
 import { Renderer } from "./renderer";
-
-// const GENERATEMIPCHAIN_1D_BLOCK_SIZE = 64;
-const GENERATEMIPCHAIN_2D_BLOCK_SIZE = 8;
-// const GENERATEMIPCHAIN_3D_BLOCK_SIZE = 4;
+import { GENERATEMIPCHAIN_2D_BLOCK_SIZE } from "./constant";
 
 export class MipmapGenerator extends Renderer {
     private _pipeline: ComputePipeline;
@@ -33,14 +30,14 @@ export class MipmapGenerator extends Renderer {
                     }
 
                     this._graphicsDevice.beginEvent(cmd, 'generate mipmap cube - linear');
+                    this._graphicsDevice.beginComputePass(cmd);
+                    this._graphicsDevice.bindComputePipeline(cmd, this._pipeline);
                     for (let i = 0; i < mipLevels - 1; i++) {
                         w = Math.max(1, w / 2);
                         h = Math.max(1, h / 2);
 
                         mipmapBuffers[i].update(new Float32Array([w, h, 1 / w, 1 / h]));
 
-                        this._graphicsDevice.beginComputePass(cmd);
-                        this._graphicsDevice.bindComputePipeline(cmd, this._pipeline);
                         this._graphicsDevice.bindResource(cmd, mipmapBuffers[i], 0);
                         this._graphicsDevice.bindResource(cmd, texture, 1, i);
                         this._graphicsDevice.bindSampler(cmd, this._sampler, 2);
@@ -49,8 +46,8 @@ export class MipmapGenerator extends Renderer {
                             Math.max(1, Math.floor((w + GENERATEMIPCHAIN_2D_BLOCK_SIZE - 1) / GENERATEMIPCHAIN_2D_BLOCK_SIZE)),
                             Math.max(1, Math.floor((h + GENERATEMIPCHAIN_2D_BLOCK_SIZE - 1) / GENERATEMIPCHAIN_2D_BLOCK_SIZE)),
                             6);
-                        this._graphicsDevice.endComputePass(cmd);
                     }
+                    this._graphicsDevice.endComputePass(cmd);
                     this._graphicsDevice.endEvent(cmd);
                 }
             } else {

@@ -1,4 +1,4 @@
-import { EN_USAGE, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG } from '../graphics';
+import { EN_USAGE, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, hasFlag } from '../graphics';
 import { GPUResource, EN_TYPE } from './resource';
 
 export type GPUBufferDesc = {
@@ -21,7 +21,7 @@ export type GPUBufferDesc = {
     name: string; // debug name
 };
 
-function getUsage(bindFlag: EN_BIND_FLAG, miscFlag: EN_RESOURCE_MISC_FLAG): number {
+function getUsage(bindFlag: EN_BIND_FLAG, miscFlag: EN_RESOURCE_MISC_FLAG, bufferUsage: EN_USAGE): number {
     let usage = 0;
 
     if (bindFlag & EN_BIND_FLAG.VERTEX_BUFFER) {
@@ -52,8 +52,17 @@ function getUsage(bindFlag: EN_BIND_FLAG, miscFlag: EN_RESOURCE_MISC_FLAG): numb
         usage |= GPUBufferUsage.INDIRECT;
     }
 
-    usage |= GPUBufferUsage.COPY_SRC;
-    usage |= GPUBufferUsage.COPY_DST;
+    if (hasFlag(bufferUsage, EN_USAGE.READBACK)) {
+        usage |= GPUBufferUsage.MAP_READ;
+        usage |= GPUBufferUsage.COPY_DST;
+    }
+    else if (hasFlag(bufferUsage, EN_USAGE.UPLOAD)) {
+        usage |= GPUBufferUsage.MAP_WRITE;
+        usage |= GPUBufferUsage.COPY_SRC;
+    } else {
+        usage |= GPUBufferUsage.COPY_SRC;
+        usage |= GPUBufferUsage.COPY_DST;
+    }
 
     return usage;
 }
@@ -70,18 +79,18 @@ export class WGPUBuffer extends GPUResource {
         const bufferDesc: GPUBufferDescriptor = {
             label: name,
             size,
-            usage: getUsage(bindFlags, miscFlags),
+            usage: getUsage(bindFlags, miscFlags, usage),
         };
 
-        if (usage === EN_USAGE.READBACK || usage === EN_USAGE.UPLOAD) {
-            bufferDesc.mappedAtCreation = true;
-        }
+        // if (usage === EN_USAGE.READBACK || usage === EN_USAGE.UPLOAD) {
+        //     bufferDesc.mappedAtCreation = true;
+        // }
 
         this._resource = this._device.createBuffer(bufferDesc);
 
-        if (usage === EN_USAGE.READBACK || usage === EN_USAGE.UPLOAD) {
-            this.mappedData = this._resource.getMappedRange();
-        }
+        // if (usage === EN_USAGE.READBACK || usage === EN_USAGE.UPLOAD) {
+        //     this._mappedData = this._resource.getMappedRange();
+        // }
     }
 
     public update(data: GPUAllowSharedBufferSource) {
@@ -90,6 +99,10 @@ export class WGPUBuffer extends GPUResource {
             0,
             data
         );
+    }
+
+    public get mappedData() {
+        return this._mappedData;
     }
 
     public get desc(): GPUBufferDesc {

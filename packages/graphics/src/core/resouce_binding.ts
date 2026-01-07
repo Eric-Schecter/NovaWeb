@@ -1,3 +1,4 @@
+import { EN_RESOURCE_MISC_FLAG, EN_SUBRESOURCE_TYPE } from "./graphics";
 import { RenderCommandBuffer } from "./render_command_buffer";
 import { EN_TYPE, GPUResource, Sampler, WGPUTexture, WGPUBuffer } from "./resources";
 
@@ -50,8 +51,8 @@ export class ResourceBinding {
                     });
                 } else if (resource.type === EN_TYPE.TEXTURE) {
                     const texture = (resource as WGPUTexture);
-                    const view: GPUTextureView = subresource < 0 ? texture.srv! : texture.subresourcesSRV[subresource];
-                    entries.push({ binding: i, resource: view });
+                    // const view: GPUTextureView = subresource < 0 ? texture.srv! : texture.subresourcesSRV[subresource];
+                    entries.push({ binding: i, resource: this._createTextureView(texture, EN_SUBRESOURCE_TYPE.SRV, 0, texture.desc.arraySize, subresource, texture.desc.mipLevels) });
                 } else {
                     throw new Error('not supported type');
                 }
@@ -80,8 +81,8 @@ export class ResourceBinding {
                     });
                 } else if (resource.type === EN_TYPE.TEXTURE) {
                     const texture = (resource as WGPUTexture);
-                    const view: GPUTextureView = subresource < 0 ? texture.uav! : texture.subresourcesUAV[subresource];
-                    entries.push({ binding: i, resource: view });
+                    // const view: GPUTextureView = subresource < 0 ? texture.uav! : texture.subresourcesUAV[subresource];
+                    entries.push({ binding: i, resource: this._createTextureView(texture, EN_SUBRESOURCE_TYPE.UAV, 0, texture.desc.arraySize, subresource, texture.desc.mipLevels) });
                 } else {
                     throw new Error('not supported type');
                 }
@@ -106,4 +107,44 @@ export class ResourceBinding {
         // this.dirty = false;
         this.init();
     }
+
+    private _createTextureView(
+        texture: WGPUTexture,
+        type: EN_SUBRESOURCE_TYPE,
+        firstSlice = 0,
+        sliceCount = -1,
+        firstMip = 0,
+        mipCount = -1
+    ): GPUTextureView {
+        const desc = texture.desc;
+
+        const baseMipLevel = firstMip < 0 ? 0 : firstMip;
+        let mip = Math.max(1, mipCount - baseMipLevel);
+        // if (mipCount < 0) {
+        //     mip = 1;
+        // }
+        if (firstMip >= 0) {
+            mip = 1;
+        }
+
+        const descriptor: GPUTextureViewDescriptor = {
+            baseArrayLayer: firstSlice,
+            arrayLayerCount: sliceCount < 0 ? desc.arraySize : sliceCount,
+            baseMipLevel,
+            mipLevelCount: mip, // todo
+            dimension: '2d', // todo
+        };
+
+        if (desc.miscFlags == EN_RESOURCE_MISC_FLAG.TEXTURECUBE) {
+            if (type === EN_SUBRESOURCE_TYPE.UAV) {
+                descriptor.dimension = '2d-array';
+            }
+            else {
+                descriptor.dimension = 'cube';
+            }
+        }
+
+        return texture.resource.createView(descriptor);
+    }
+
 }

@@ -12,7 +12,7 @@ export type SamplerDesc = {
     addressU: EN_TEXTURE_ADDRESS_MODE;
     addressV: EN_TEXTURE_ADDRESS_MODE;
     addressW: EN_TEXTURE_ADDRESS_MODE;
-    mipLodBias: number;
+    // mipLodBias: number;
     maxAnisotropy: number;
     comparisonFunc: EN_COMPARISION_FUNC;
     borderColor: EN_SAMPLER_BORDER_COLOR;

@@ -71,14 +71,14 @@ export interface IGraphicsDevice {
     //  BindDepthBounds(float min_bounds, float max_bounds, std::shared_ptr<RenderCommandBuffer> cmd) ;
     // createSubresource(buffer: WGPUBuffer, type: EN_SUBRESOURCE_TYPE, offset: number, size: number, format: EN_FORMAT): void;
 
-    createSubresource(
-        texture: WGPUTexture,
-        type: EN_SUBRESOURCE_TYPE,
-        firstSlice: number,
-        sliceCount: number,
-        firstMip: number,
-        mipCount: number,
-    ): void;
+    // createSubresource(
+    //     texture: WGPUTexture,
+    //     type: EN_SUBRESOURCE_TYPE,
+    //     firstSlice: number,
+    //     sliceCount: number,
+    //     firstMip: number,
+    //     mipCount: number,
+    // ): void;
 
     draw(cmd: RenderCommandBuffer, vertexCount: number, startVertexLocation: number): void;
 
@@ -106,7 +106,7 @@ export interface IGraphicsDevice {
     dispatchIndirect(cmd: RenderCommandBuffer, args: WGPUBuffer, args_offset: number): void;
 
     // todo: support buffer and texture data transfer?
-    copyResource(cmd: RenderCommandBuffer, src: WGPUTexture, dst: WGPUTexture): void;
+    copyTexture(cmd: RenderCommandBuffer, src: WGPUTexture, dst: WGPUTexture): void;
 
     copyBuffer(cmd: RenderCommandBuffer, dst: WGPUBuffer, dstOffset: number, src: WGPUBuffer, srcOffset: number, size: number): void;
 

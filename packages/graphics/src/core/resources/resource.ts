@@ -10,7 +10,7 @@ export enum EN_TYPE {
 export abstract class GPUResource extends GraphicsResourceBase {
     public type = EN_TYPE.UNKNOWN_TYPE;
 
-    protected mappedData: ArrayBuffer;
+    protected _mappedData: ArrayBuffer;
 
     public abstract destroy(): void;
 }

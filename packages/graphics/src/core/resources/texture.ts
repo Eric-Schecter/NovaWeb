@@ -77,14 +77,14 @@ export class WGPUTexture extends GPUResource {
 
     private _depthOrArray: number;
 
-    public srv?: GPUTextureView;
-    public uav?: GPUTextureView;
-    public rtv?: GPUTextureView;
-    public dsv?: GPUTextureView;
-    public subresourcesSRV: GPUTextureView[] = [];
-    public subresourcesUAV: GPUTextureView[] = [];
-    public subresourcesRTV: GPUTextureView[] = [];
-    public subresourcesDSV: GPUTextureView[] = [];
+    // public srv?: GPUTextureView;
+    // public uav?: GPUTextureView;
+    // public rtv?: GPUTextureView;
+    // public dsv?: GPUTextureView;
+    // public subresourcesSRV: GPUTextureView[] = [];
+    // public subresourcesUAV: GPUTextureView[] = [];
+    // public subresourcesRTV: GPUTextureView[] = [];
+    // public subresourcesDSV: GPUTextureView[] = [];
 
     public constructor(private _desc: TextureDesc, private _device: GPUDevice) {
         super();

@@ -79,11 +79,11 @@ fn applyLighting(lighting:Lighting, color: vec3<f32>, emissive: vec3<f32>, F: ve
     return vec4(color * diffuse + specular + emissive, 1.f);
 }
 
-fn EnvironmentReflection_Global(R: vec3<f32>,F:vec3<f32>, roughness: f32) -> vec3<f32>
+fn EnvironmentReflection_Global(R: vec3<f32>, F:vec3<f32>, roughness: f32) -> vec3<f32>
 {
     let mips = textureNumLevels(cubemap);
     let maxMip = f32(mips - 1);
-    let mip = roughness * maxMip;
+    let mip = roughness * maxMip + 1; // todo: remove 1
     return textureSampleLevel(cubemap, linearSampler, R, mip).rgb * F;
 }
 
@@ -144,6 +144,8 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     let color = applyLighting(lighting, albedo, emissive, F, occlusion);
 
     return color;
+
+    // return color;
 
     // return vec4<f32>(tonemap(color.rgb), color.a);
 

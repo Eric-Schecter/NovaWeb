@@ -11,12 +11,12 @@ export abstract class Renderer {
                 addressU: EN_TEXTURE_ADDRESS_MODE.WRAP,
                 addressV: EN_TEXTURE_ADDRESS_MODE.WRAP,
                 addressW: EN_TEXTURE_ADDRESS_MODE.WRAP,
-                mipLodBias: 0,
+                // mipLodBias: 0,
                 maxAnisotropy: 0,
                 comparisonFunc: EN_COMPARISION_FUNC.NEVER,
                 borderColor: EN_SAMPLER_BORDER_COLOR.OPAQUE_BLACK,
                 minLod: 0,
-                maxLod: 0,
+                maxLod: 1000.0,
             };
 
             this._sampler = this._graphicsDevice.createSampler(desc);

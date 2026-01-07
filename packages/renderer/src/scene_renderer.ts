@@ -5,7 +5,8 @@ import {
     EN_INPUT_CLASSIFICATION, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_USAGE,
     EN_INDEX_BUFFER_FORMAT, convertFormatFromWGPU, EN_RESOURCE_STATE,
     GPUBufferDesc, WGPUBuffer, WGPUTexture, EN_TEX_TYPE, RenderPassImage,
-    SubresourceData, EN_LOAD_OP, TextureDesc, getFormatStride
+    SubresourceData, EN_LOAD_OP, TextureDesc, getFormatStride,
+    alignTo
 } from 'graphics';
 import { Accessor, Texture, WebIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -14,6 +15,7 @@ import { ArcBallController } from './arcball_controller';
 import { SkyRenderer } from './sky_renderer';
 import { Renderer } from './renderer';
 import { MipmapGenerator } from './mipmap_generator';
+import { CopyCommandBuffer } from 'graphics/src/core/copy_command_buffer';
 
 export class SceneRenderer extends Renderer {
     private _pipeline?: GraphicsPipeline;
@@ -56,6 +58,10 @@ export class SceneRenderer extends Renderer {
     private _skyRenderer: SkyRenderer;
 
     private _mipmapGenerator: MipmapGenerator;
+
+    private _debug = false;
+
+    private _mark = false;
 
     public constructor(graphicsDevice: GraphicsDevice) {
         super(graphicsDevice);
@@ -117,6 +123,14 @@ export class SceneRenderer extends Renderer {
     public render(): void {
         this.update();
 
+        // if (this._debug) {
+        //     if (this._needUpdate && this._skyRenderer.envrenderingColorTextureFiltered) {
+        //         this._displayMipmaps(this._skyRenderer.envrenderingColorTextureFiltered).then(res => {
+        //             document.body.appendChild(res);
+        //         });
+        //     }
+        // }
+
         if (this._needUpdate) {
             if (this._pipeline && this._vertexBuffers.length
                 && this._indexBuffer && this._diffuseTexture
@@ -144,7 +158,7 @@ export class SceneRenderer extends Renderer {
                 this._graphicsDevice.bindResource(cmd, this._normalTexture, 6);
                 this._graphicsDevice.bindResource(cmd, this._metallicRoughnessTexture, 7);
                 this._graphicsDevice.bindResource(cmd, this._occlusionTexture, 8);
-                this._graphicsDevice.bindResource(cmd, this._skyRenderer.envrenderingColorTexture, 9);
+                this._graphicsDevice.bindResource(cmd, this._skyRenderer.envrenderingColorTextureFiltered, 9);
                 this._graphicsDevice.bindResource(cmd, this._cameraPosBuffer, 10);
                 this._graphicsDevice.drawIndexed(cmd, this._indexBuffer.desc.count);
 
@@ -229,7 +243,7 @@ export class SceneRenderer extends Renderer {
 
             const rs: RasterizerState = {
                 fillMode: EN_FILL_MODE.SOLID,
-                cullMode: EN_CULL_MODE.NONE,
+                cullMode: EN_CULL_MODE.BACK,
                 depthBias: 0,
                 depthBiasClamp: 0,
                 slopeScaledDepthBias: 0,
@@ -477,4 +491,114 @@ export class SceneRenderer extends Renderer {
 
         return this._graphicsDevice.createBuffer(desc, indexData);
     }
+
+    // private async _getDataFromBuffer(buffer: WGPUBuffer, width: number, height: number, bytesPerRow: number) {
+    //     await buffer.resource.mapAsync(GPUMapMode.READ);
+    //     const mappedData = buffer.resource.getMappedRange();
+    //     // const data = new Uint8ClampedArray(buffer.mappedData);
+
+    //     const data = new Float32Array(mappedData);
+
+    //     const imageData = new ImageData(width, height);
+    //     console.log(width, height,111);
+    //     for (let y = 0; y < height; y++) {
+    //         for (let x = 0; x < width; x++) {
+    //             const srcIdx = y * bytesPerRow + x * 4;
+    //             const dstIdx = (y * width + x) * 4;
+
+    //             imageData.data[dstIdx] = data[srcIdx + 2] * 255;     // R
+    //             imageData.data[dstIdx + 1] = data[srcIdx + 1]* 255; // G
+    //             imageData.data[dstIdx + 2] = data[srcIdx]* 255;     // B
+    //             imageData.data[dstIdx + 3] = data[srcIdx + 3]* 255; // A
+    //         }
+    //     }
+
+    //     console.log(data,11133);
+
+    //     buffer.resource.unmap();
+
+    //     return imageData;
+    // }
+
+    // private async _displayMipmaps(texture: WGPUTexture) {
+    //     const maxWidth = 512;
+    //     const padding = 4;
+    //     const backgroundColor = '#1a1a1a';
+    //     const showInfo = true;
+
+    //     const canvas = document.createElement('canvas');
+    //     canvas.style.position = 'fixed';
+    //     canvas.style.top = '0px';
+    //     canvas.style.left = '0px';
+    //     const ctx = canvas.getContext('2d')!;
+
+    //     const mipLevels = texture.resource.mipLevelCount || 1;
+    //     let totalWidth = 0, maxHeight = 0;
+    //     const mipSizes = [];
+
+    //     for (let level = 0; level < mipLevels; level++) {
+    //         const width = Math.max(1, texture.resource.width >> level);
+    //         const height = Math.max(1, texture.resource.height >> level);
+
+    //         const scale = Math.min(1, maxWidth / width);
+    //         const displayWidth = width * scale;
+    //         const displayHeight = height * scale;
+
+    //         mipSizes.push({ width, height, displayWidth, displayHeight });
+    //         totalWidth += displayWidth + padding;
+    //         maxHeight = Math.max(maxHeight, displayHeight);
+    //     }
+
+    //     canvas.width = totalWidth;
+    //     canvas.height = maxHeight + (showInfo ? 30 : 0);
+
+    //     ctx.fillStyle = backgroundColor;
+    //     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    //     const alignedBytes = 256;
+    //     let x = 0;
+    //     for (let level = 0; level < mipLevels; level++) {
+    //         const { width, height, displayWidth, displayHeight } = mipSizes[level];
+
+    //         const bytesPerRow = alignTo(width * alignedBytes, alignedBytes);
+    //         const bufferSize = bytesPerRow * height;
+
+    //         const cmdBuffer = new CopyCommandBuffer(this._graphicsDevice, EN_USAGE.READBACK, bufferSize);
+
+    //         const cmd = cmdBuffer.begin();
+
+    //         this._graphicsDevice.copyTextureToBuffer(cmd, cmdBuffer.stagingBuffer, 0, texture, level);
+
+    //         cmdBuffer.end();
+
+    //         const imageData = await this._getDataFromBuffer(cmdBuffer.stagingBuffer, width, height, bytesPerRow);
+
+    //         {
+    //             ctx.putImageData(imageData, 0, 0, 0, 0, width, height);
+
+    //             ctx.drawImage(
+    //                 ctx.canvas,
+    //                 0, 0, width, height,
+    //                 x, 0, displayWidth, displayHeight
+    //             );
+
+    //             ctx.strokeStyle = '#666';
+    //             ctx.strokeRect(x, 0, displayWidth, displayHeight);
+
+    //             if (showInfo) {
+    //                 ctx.fillStyle = 'white';
+    //                 ctx.font = '12px monospace';
+    //                 ctx.fillText(
+    //                     `L${level}: ${width}×${height}`,
+    //                     x + 5,
+    //                     displayHeight + 20
+    //                 );
+    //             }
+
+    //             x += displayWidth + padding;
+    //         }
+    //     }
+
+    //     return canvas;
+    // }
 }

@@ -4,18 +4,20 @@ import {
     EN_LOAD_OP, EN_SUBRESOURCE_TYPE, RenderPassImage,
     EN_PRIMITIVE_TOPOLOGY, EN_RESOURCE_MISC_FLAG, EN_RESOURCE_STATE, EN_STENCIL_OP,
     EN_TEX_TYPE, EN_USAGE, getFormatStride, getMipCount, GraphicsDevice, GraphicsPipeline, RasterizerState,
-    SubresourceData, TextureDesc, WGPUBuffer, WGPUTexture
+    SubresourceData, TextureDesc, WGPUBuffer, WGPUTexture,
+    ComputePipeline, RenderCommandBuffer
 } from "graphics";
 import { Renderer } from "./renderer";
-import { RenderCommandBuffer } from "graphics/src/core/render_command_buffer";
 import { mat4, vec3, vec4, glMatrix } from "gl-matrix";
 import HDRjs from 'hdr.js';
 import { MipmapGenerator } from "./mipmap_generator";
+import { GENERATEMIPCHAIN_2D_BLOCK_SIZE } from "./constant";
 
 export class SkyRenderer extends Renderer {
     private _envTexture: WGPUTexture;
     private _envrenderingColorTexture: WGPUTexture;
     private _envrenderingDepthTexture: WGPUTexture;
+    private _envrenderingColorTextureFiltered: WGPUTexture;
 
     private _cameraUniformBuffer: WGPUBuffer;
 
@@ -24,6 +26,8 @@ export class SkyRenderer extends Renderer {
     private _skyPipeline: GraphicsPipeline;
 
     private _skyEnvPipeline: GraphicsPipeline;
+
+    private _filterEnvMapPipeline: ComputePipeline;
 
     private _camerasUniformBuffer: WGPUBuffer;
 
@@ -117,6 +121,8 @@ export class SkyRenderer extends Renderer {
         this._graphicsDevice.endEvent(cmd);
 
         mipmapGenerator.run(cmd, this._envrenderingColorTexture);
+
+        this._filterEnvMap(cmd);
     }
 
     public render(cmd: RenderCommandBuffer) {
@@ -130,8 +136,51 @@ export class SkyRenderer extends Renderer {
         this._graphicsDevice.draw(cmd, 3);
     }
 
-    public get envrenderingColorTexture() {
-        return this._envrenderingColorTexture;
+    public get envrenderingColorTextureFiltered() {
+        return this._envrenderingColorTextureFiltered;
+    }
+
+    // GGX importance sampling + Monte Carlo for specular IBL
+    private _filterEnvMap(cmd: RenderCommandBuffer) {
+        const { desc: { width, height, mipLevels } } = this._envrenderingColorTextureFiltered;
+        let w = width;
+        let h = height;
+
+        this._graphicsDevice.beginEvent(cmd, 'filter envmap');
+
+        const filteredEnvmapBuffers: WGPUBuffer[] = [];
+        for (let i = 0; i < mipLevels; i++) {
+            filteredEnvmapBuffers.push(this._setupUniformBuffer([width, height, 1 / width, 1 / height, 0, 0, 0, 0], 'filter envmap params'));
+        }
+
+        this._graphicsDevice.copyTexture(cmd, this._envrenderingColorTexture, this._envrenderingColorTextureFiltered);
+
+        this._graphicsDevice.beginComputePass(cmd);
+        this._graphicsDevice.bindComputePipeline(cmd, this._filterEnvMapPipeline);
+
+        const mipStart = mipLevels - 1;
+        w = Math.max(1, w >> mipStart);
+        h = Math.max(1, h >> mipStart);
+        for (let i = mipStart; i > 0; i--) {
+            filteredEnvmapBuffers[i].update(new Float32Array([w, h, 1 / w, 1 / h, i / mipStart, 1024, 0, 0]));
+
+            this._graphicsDevice.bindResource(cmd, filteredEnvmapBuffers[i], 0);
+            this._graphicsDevice.bindResource(cmd, this._envrenderingColorTexture, 1);
+            this._graphicsDevice.bindSampler(cmd, this._sampler, 2);
+            this._graphicsDevice.bindUAV(cmd, this._envrenderingColorTextureFiltered, 3, i);
+            this._graphicsDevice.dispatch(
+                cmd,
+                Math.max(1, Math.floor((w + GENERATEMIPCHAIN_2D_BLOCK_SIZE - 1) / GENERATEMIPCHAIN_2D_BLOCK_SIZE)),
+                Math.max(1, Math.floor((h + GENERATEMIPCHAIN_2D_BLOCK_SIZE - 1) / GENERATEMIPCHAIN_2D_BLOCK_SIZE)),
+                6);
+
+            w *= 2;
+            h *= 2;
+        }
+
+        this._graphicsDevice.endComputePass(cmd);
+
+        this._graphicsDevice.endEvent(cmd);
     }
 
     private _createCubeMap() {
@@ -178,12 +227,24 @@ export class SkyRenderer extends Renderer {
 
             this._envrenderingColorTexture = this._graphicsDevice.createTexture(texDesc);
 
-            for (let i = 0; i < texDesc.mipLevels; i++) {
-                this._graphicsDevice.createSubresource(
-                    this._envrenderingColorTexture, EN_SUBRESOURCE_TYPE.SRV, 0, texDesc.arraySize, i, 1);
-                this._graphicsDevice.createSubresource(
-                    this._envrenderingColorTexture, EN_SUBRESOURCE_TYPE.UAV, 0, texDesc.arraySize, i, 1);
-            }
+            // for (let i = 0; i < texDesc.mipLevels; i++) {
+            //     this._graphicsDevice.createSubresource(
+            //         this._envrenderingColorTexture, EN_SUBRESOURCE_TYPE.SRV, 0, texDesc.arraySize, i, 1);
+            //     this._graphicsDevice.createSubresource(
+            //         this._envrenderingColorTexture, EN_SUBRESOURCE_TYPE.UAV, 0, texDesc.arraySize, i, 1);
+            // }
+
+            texDesc.bindFlags = EN_BIND_FLAG.UNORDERED_ACCESS | EN_BIND_FLAG.SHADER_RESOURCE;
+            texDesc.name = "Env Color Texture Filtered";
+
+            this._envrenderingColorTextureFiltered = this._graphicsDevice.createTexture(texDesc);
+
+            // for (let i = 0; i < texDesc.mipLevels; i++) {
+            //     this._graphicsDevice.createSubresource(
+            //         this._envrenderingColorTextureFiltered, EN_SUBRESOURCE_TYPE.SRV, 0, texDesc.arraySize, i, 1);
+            //     this._graphicsDevice.createSubresource(
+            //         this._envrenderingColorTextureFiltered, EN_SUBRESOURCE_TYPE.UAV, 0, texDesc.arraySize, i, 1);
+            // }
         }
     }
 
@@ -314,6 +375,10 @@ export class SkyRenderer extends Renderer {
                 sampleMask: 0xFFFFFFFF,
                 name: 'sky env map',
             });
+        }
+
+        {
+            this._filterEnvMapPipeline = await this._graphicsDevice.createComputePipeline('shaders/filter_envmap_cs.wgsl');
         }
     }
 }

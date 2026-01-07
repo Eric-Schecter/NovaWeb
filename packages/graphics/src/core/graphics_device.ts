@@ -15,6 +15,7 @@ import {
     convertStoreOp,
     EN_SUBRESOURCE_TYPE,
     hasFlag,
+    getFormatStride,
 } from './graphics';
 import { IGraphicsDevice } from './i_graphics_device';
 import { PipelineDesc, GraphicsPipeline } from './graphics_pipeline';
@@ -33,9 +34,11 @@ export class GraphicsDevice implements IGraphicsDevice {
 
     private _commandBuffers: RenderCommandBuffer[] = [];
 
+    private _queue: GPUQueue;
+
     public limits: GPUSupportedLimits;
 
-    private constructor(public _device: GPUDevice, private _context: GPUCanvasContext,
+    private constructor(private _device: GPUDevice, private _context: GPUCanvasContext,
         private _adapter: GPUAdapter, public canvas: HTMLCanvasElement,
     ) {
         this.limits = _device.limits;
@@ -53,17 +56,30 @@ export class GraphicsDevice implements IGraphicsDevice {
             throw new Error('No GPU adapter found');
         }
 
+        const requiredFeatures: GPUFeatureName[] = [];
+
         const supportsFloat32Filterable = adapter.features.has("float32-filterable");
+        const supportsShaderf16 = adapter.features.has('shader-f16');
 
         if (!supportsFloat32Filterable) {
             console.warn("float32-filterable not support");
+        } else {
+            requiredFeatures.push("float32-filterable");
         }
-        const requiredFeatures: GPUFeatureName[] = supportsFloat32Filterable
-            ? ["float32-filterable"]
-            : [];
+        if (!supportsShaderf16) {
+            console.warn("shader f16 not support");
+        } else {
+            requiredFeatures.push('shader-f16');
+        }
+
+        console.log(`limits:${adapter.limits.maxComputeInvocationsPerWorkgroup}`);
+        const requiredLimits = {
+            maxComputeInvocationsPerWorkgroup: Math.min(1024, adapter.limits.maxComputeInvocationsPerWorkgroup),
+        };
 
         const device = await adapter.requestDevice({
-            requiredFeatures
+            requiredFeatures,
+            requiredLimits
         });
         if (!device) {
             throw new Error('Failed to get GPU device');
@@ -88,14 +104,18 @@ export class GraphicsDevice implements IGraphicsDevice {
         return new GraphicsDevice(device, context, adapter, canvas);
     }
 
+    public get device() {
+        return this._device;
+    }
+
     public checkCapability(capability: EN_GRAPHICSDEVICE_CAPABILITY): boolean {
         throw new Error('Method not implemented.');
     }
 
-    public createBuffer(desc: GPUBufferDesc, data: GPUAllowSharedBufferSource): WGPUBuffer {
+    public createBuffer(desc: GPUBufferDesc, data?: GPUAllowSharedBufferSource): WGPUBuffer {
         const buffer = new WGPUBuffer(desc, this._device);
 
-        if (data.byteLength > 0) {
+        if (data && data.byteLength > 0) {
             this._device.queue.writeBuffer(buffer.resource, 0, data, desc.stride, desc.count);
         }
 
@@ -126,20 +146,20 @@ export class GraphicsDevice implements IGraphicsDevice {
             );
         }
 
-        if (!hasFlag(desc.miscFlags, EN_RESOURCE_MISC_FLAG.NO_DEFAULT_DESCRIPTORS)) {
-            if (hasFlag(desc.bindFlags, EN_BIND_FLAG.RENDER_TARGET)) {
-                this.createSubresource(texture, EN_SUBRESOURCE_TYPE.RTV);
-            }
-            if (hasFlag(desc.bindFlags, EN_BIND_FLAG.DEPTH_STENCIL)) {
-                this.createSubresource(texture, EN_SUBRESOURCE_TYPE.DSV);
-            }
-            if (hasFlag(desc.bindFlags, EN_BIND_FLAG.SHADER_RESOURCE)) {
-                this.createSubresource(texture, EN_SUBRESOURCE_TYPE.SRV);
-            }
-            if (hasFlag(desc.bindFlags, EN_BIND_FLAG.UNORDERED_ACCESS)) {
-                this.createSubresource(texture, EN_SUBRESOURCE_TYPE.UAV);
-            }
-        }
+        // if (!hasFlag(desc.miscFlags, EN_RESOURCE_MISC_FLAG.NO_DEFAULT_DESCRIPTORS)) {
+        //     if (hasFlag(desc.bindFlags, EN_BIND_FLAG.RENDER_TARGET)) {
+        //         this.createSubresource(texture, EN_SUBRESOURCE_TYPE.RTV);
+        //     }
+        //     if (hasFlag(desc.bindFlags, EN_BIND_FLAG.DEPTH_STENCIL)) {
+        //         this.createSubresource(texture, EN_SUBRESOURCE_TYPE.DSV);
+        //     }
+        //     if (hasFlag(desc.bindFlags, EN_BIND_FLAG.SHADER_RESOURCE)) {
+        //         this.createSubresource(texture, EN_SUBRESOURCE_TYPE.SRV);
+        //     }
+        //     if (hasFlag(desc.bindFlags, EN_BIND_FLAG.UNORDERED_ACCESS)) {
+        //         this.createSubresource(texture, EN_SUBRESOURCE_TYPE.UAV);
+        //     }
+        // }
 
         return texture;
     }
@@ -494,70 +514,70 @@ export class GraphicsDevice implements IGraphicsDevice {
 
     // }
 
-    public createSubresource(
-        texture: WGPUTexture,
-        type: EN_SUBRESOURCE_TYPE,
-        firstSlice = 0,
-        sliceCount = -1,
-        firstMip = 0,
-        mipCount = -1
-    ): void {
-        const desc = texture.desc;
+    // public createSubresource(
+    //     texture: WGPUTexture,
+    //     type: EN_SUBRESOURCE_TYPE,
+    //     firstSlice = 0,
+    //     sliceCount = -1,
+    //     firstMip = 0,
+    //     mipCount = -1
+    // ): void {
+    //     const desc = texture.desc;
 
-        const descriptor: GPUTextureViewDescriptor = {
-            baseArrayLayer: firstSlice,
-            arrayLayerCount: sliceCount === -1 ? desc.arraySize : sliceCount,
-            baseMipLevel: firstMip,
-            mipLevelCount: mipCount === -1 ? 1 : mipCount, // todo
-            dimension: '2d', // todo
-        };
-        if (desc.miscFlags == EN_RESOURCE_MISC_FLAG.TEXTURECUBE) {
-            if (type === EN_SUBRESOURCE_TYPE.UAV) {
-                descriptor.dimension = '2d-array';
-            }
-            else {
-                descriptor.dimension = 'cube';
-            }
-        }
+    //     const descriptor: GPUTextureViewDescriptor = {
+    //         baseArrayLayer: firstSlice,
+    //         arrayLayerCount: sliceCount === -1 ? desc.arraySize : sliceCount,
+    //         baseMipLevel: firstMip,
+    //         mipLevelCount: mipCount === -1 ? desc.mipLevels : mipCount, // todo
+    //         dimension: '2d', // todo
+    //     };
+    //     if (desc.miscFlags == EN_RESOURCE_MISC_FLAG.TEXTURECUBE) {
+    //         if (type === EN_SUBRESOURCE_TYPE.UAV) {
+    //             descriptor.dimension = '2d-array';
+    //         }
+    //         else {
+    //             descriptor.dimension = 'cube';
+    //         }
+    //     }
 
-        const view = texture.resource.createView(descriptor);
+    //     const view = texture.resource.createView(descriptor);
 
-        switch (type) {
-            case EN_SUBRESOURCE_TYPE.SRV: {
-                if (!texture.srv) {
-                    texture.srv = view;
-                    return;
-                }
-                texture.subresourcesSRV.push(view);
-                return;
-            }
-            case EN_SUBRESOURCE_TYPE.UAV: {
-                if (!texture.uav) {
-                    texture.uav = view;
-                    return;
-                }
-                texture.subresourcesUAV.push(view);
-                return;
-            }
-            case EN_SUBRESOURCE_TYPE.RTV: {
-                if (!texture.rtv) {
-                    texture.rtv = view;
-                    return;
-                }
-                texture.subresourcesRTV.push(view);
-                return;
-            }
-            case EN_SUBRESOURCE_TYPE.DSV: {
-                if (!texture.dsv) {
-                    texture.dsv = view;
-                    return;
-                }
-                texture.subresourcesDSV.push(view);
-                return;
-            }
-            default: break;
-        }
-    }
+    //     switch (type) {
+    //         case EN_SUBRESOURCE_TYPE.SRV: {
+    //             if (!texture.srv) {
+    //                 texture.srv = view;
+    //                 return;
+    //             }
+    //             texture.subresourcesSRV.push(view);
+    //             return;
+    //         }
+    //         case EN_SUBRESOURCE_TYPE.UAV: {
+    //             if (!texture.uav) {
+    //                 texture.uav = view;
+    //                 return;
+    //             }
+    //             texture.subresourcesUAV.push(view);
+    //             return;
+    //         }
+    //         case EN_SUBRESOURCE_TYPE.RTV: {
+    //             if (!texture.rtv) {
+    //                 texture.rtv = view;
+    //                 return;
+    //             }
+    //             texture.subresourcesRTV.push(view);
+    //             return;
+    //         }
+    //         case EN_SUBRESOURCE_TYPE.DSV: {
+    //             if (!texture.dsv) {
+    //                 texture.dsv = view;
+    //                 return;
+    //             }
+    //             texture.subresourcesDSV.push(view);
+    //             return;
+    //         }
+    //         default: break;
+    //     }
+    // }
 
     public draw(cmd: RenderCommandBuffer, vertexCount: number, startVertexLocation = 0): void {
         this._preDraw(cmd);
@@ -608,7 +628,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         cmd.computePassEncoder.dispatchWorkgroupsIndirect(args.resource, args_offset);
     }
 
-    public copyResource(cmd: RenderCommandBuffer, src: WGPUTexture, dst: WGPUTexture, srcMip = 0, dstMip = 0): void {
+    public copyTexture(cmd: RenderCommandBuffer, src: WGPUTexture, dst: WGPUTexture, srcMip = 0, dstMip = 0): void {
         const src_desc = src.desc;
         const dst_desc = dst.desc;
 
@@ -644,13 +664,31 @@ export class GraphicsDevice implements IGraphicsDevice {
             destination.aspect = 'all';
         }
 
-        const copySize: GPUExtent3D = { width: dst_desc.width, height: dst_desc.height, depthOrArrayLayers: Math.max(1, dst_desc.depth) };
-
+        const copySize: GPUExtent3D = { width: dst_desc.width, height: dst_desc.height, depthOrArrayLayers: Math.max(1, dst_desc.arraySize) };
         cmd.commandEncoder.copyTextureToTexture(source, destination, copySize);
     }
 
     public copyBuffer(cmd: RenderCommandBuffer, dst: WGPUBuffer, dstOffset: number, src: WGPUBuffer, srcOffset: number, size: number): void {
         cmd.commandEncoder.copyBufferToBuffer(src.resource, srcOffset, dst.resource, dstOffset, size);
+    }
+
+    public copyTextureToBuffer(cmd: RenderCommandBuffer, dst: WGPUBuffer, dstOffset: number, src: WGPUTexture, srcMip: number): void {
+        const { desc: { width, height, format } } = src;
+        const source: GPUTexelCopyTextureInfo = {
+            texture: src.resource,
+            origin: { x: 0, y: 0, z: 0 },
+            mipLevel: srcMip,
+        };
+
+        const destination: GPUTexelCopyBufferInfo = {
+            buffer: dst.resource,
+            offset: dstOffset,
+            bytesPerRow: width * getFormatStride(format),
+            rowsPerImage: height >> srcMip
+        };
+
+        const copySize: GPUExtent3D = { width: width >> srcMip, height: height >> srcMip, depthOrArrayLayers: 1 };
+        cmd.commandEncoder.copyTextureToBuffer(source, destination, copySize);
     }
 
     public clearUAV(cmd: RenderCommandBuffer, resource: WGPUTexture | WGPUBuffer, value: number): void {
