@@ -14,9 +14,11 @@ const PI: f32 = 3.141592653589793;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
+    @builtin(front_facing) isFrontFace : bool,
     @location(0) normal: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) world_pos: vec4<f32>,
+    @location(3) tangent: vec4<f32>,
 };
 
 // fn tonemap(x: vec3<f32>) -> vec3<f32>
@@ -104,13 +106,26 @@ fn env_brdf_approx(
   return specular_color * AB.x + AB.y;
 }
 
+fn applyNormalMap(uv:vec2<f32>, TBN:mat3x3<f32>) -> vec3<f32>
+{
+    var normal = vec3(textureSample(normalTexture, linearSampler, uv).rg, 1.f);
+    normal = normal * 2.f - vec3(1.f,1.f,1.f);
+    // bump color
+    return normalize(mix(normal, TBN * normal, length(normal)));
+}
+
 @fragment
 fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     let diffuse = textureSample(diffuseTexture, linearSampler, input.uv);
 
     let emissive = textureSample(emissiveTexture, linearSampler, input.uv).rgb;
 
-    let N = normalize(textureSample(normalTexture, linearSampler, input.uv).rgb);
+    var T = select(-input.tangent.xyz, input.tangent.xyz, input.isFrontFace);
+    T = normalize(T);
+    let B = normalize(cross(T, input.normal) * input.tangent.w);
+    let TBN = mat3x3<f32>(T, B, input.normal);
+
+    let N = applyNormalMap(input.uv, TBN);
 
     let surfaceMap = textureSample(metallicRoughnessTexture, linearSampler, input.uv);
     let roughness = surfaceMap.g;
