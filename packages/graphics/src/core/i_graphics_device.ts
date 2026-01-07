@@ -3,7 +3,6 @@ import {
     EN_GRAPHICSDEVICE_CAPABILITY,
     // EN_IMAGE_ASPECT,
     EN_INDEX_BUFFER_FORMAT,
-    EN_SUBRESOURCE_TYPE,
     // EN_SUBRESOURCE_TYPE,
     Rect,
     SubresourceData,

@@ -13,8 +13,6 @@ import {
     convertFormatFromWGPU,
     convertLoadOp,
     convertStoreOp,
-    EN_SUBRESOURCE_TYPE,
-    hasFlag,
     getFormatStride,
 } from './graphics';
 import { IGraphicsDevice } from './i_graphics_device';
@@ -33,8 +31,6 @@ export class GraphicsDevice implements IGraphicsDevice {
     private _shadersCached = new Map<string, Shader>();
 
     private _commandBuffers: RenderCommandBuffer[] = [];
-
-    private _queue: GPUQueue;
 
     public limits: GPUSupportedLimits;
 

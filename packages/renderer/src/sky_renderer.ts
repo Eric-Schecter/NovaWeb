@@ -1,7 +1,7 @@
 import {
     BlendState, DepthStencilState, EN_BIND_FLAG, EN_BLEND, EN_BLEND_OP, EN_COLOR_WRITE,
     EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE, EN_FORMAT,
-    EN_LOAD_OP, EN_SUBRESOURCE_TYPE, RenderPassImage,
+    EN_LOAD_OP, RenderPassImage,
     EN_PRIMITIVE_TOPOLOGY, EN_RESOURCE_MISC_FLAG, EN_RESOURCE_STATE, EN_STENCIL_OP,
     EN_TEX_TYPE, EN_USAGE, getFormatStride, getMipCount, GraphicsDevice, GraphicsPipeline, RasterizerState,
     SubresourceData, TextureDesc, WGPUBuffer, WGPUTexture,
