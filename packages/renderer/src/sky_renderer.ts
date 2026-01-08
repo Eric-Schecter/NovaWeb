@@ -126,7 +126,7 @@ export class SkyRenderer extends Renderer {
     }
 
     public render(cmd: RenderCommandBuffer) {
-        if (!this._skyPipeline) {
+        if (!this._skyPipeline || !this._envTexture) {
             return;
         }
         this._graphicsDevice.bindPipeline(cmd, this._skyPipeline);

@@ -1,7 +1,9 @@
-import { EN_BIND_FLAG, EN_COMPARISION_FUNC, EN_FILTER, EN_RESOURCE_MISC_FLAG, EN_SAMPLER_BORDER_COLOR, EN_TEXTURE_ADDRESS_MODE, EN_USAGE, GPUBufferDesc, GraphicsDevice, Sampler, SamplerDesc } from "graphics";
+import { EN_BIND_FLAG, EN_COMPARISION_FUNC, EN_FILTER, EN_RESOURCE_MISC_FLAG, EN_SAMPLER_BORDER_COLOR, EN_TEXTURE_ADDRESS_MODE, EN_USAGE, GPUBufferDesc, GraphicsDevice, Sampler, SamplerDesc, WGPUTexture } from "graphics";
 
 export abstract class Renderer {
     protected _sampler: Sampler;
+
+    protected _blackTexture: WGPUTexture;
 
     public constructor(protected _graphicsDevice: GraphicsDevice) {
         // linear sampler
@@ -22,6 +24,7 @@ export abstract class Renderer {
             this._sampler = this._graphicsDevice.createSampler(desc);
         }
 
+        this._createDummyTextures();
     }
 
     protected _setupUniformBuffer(data: number[], name = '') {
@@ -36,5 +39,11 @@ export abstract class Renderer {
             count: color.byteLength / Float32Array.BYTES_PER_ELEMENT,
         }
         return this._graphicsDevice.createBuffer(desc, color);
+    }
+
+    private _createDummyTextures(){
+        // this._blackTexture = this._graphicsDevice.createTexture({
+
+        // });
     }
 }

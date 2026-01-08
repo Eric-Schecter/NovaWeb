@@ -1,13 +1,6 @@
 import {
-    GraphicsDevice, GraphicsPipeline, BlendState, DepthStencilState, EN_BLEND, EN_BLEND_OP,
-    EN_COLOR_WRITE, EN_COMPARISION_FUNC, EN_CULL_MODE, EN_DEPTH_WRITE_MASK, EN_FILL_MODE,
-    EN_PRIMITIVE_TOPOLOGY, EN_STENCIL_OP, RasterizerState, InputLayout, EN_FORMAT,
-    EN_INPUT_CLASSIFICATION, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_USAGE,
-    EN_INDEX_BUFFER_FORMAT, convertFormatFromWGPU, EN_RESOURCE_STATE,
-    WGPUBuffer, WGPUTexture, EN_TEX_TYPE, RenderPassImage,
-    EN_LOAD_OP,
-    // alignTo,
-    RenderCommandBuffer
+    GraphicsDevice, EN_FORMAT, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_USAGE, EN_RESOURCE_STATE,
+    WGPUBuffer, WGPUTexture, EN_TEX_TYPE, RenderPassImage, EN_LOAD_OP, RenderCommandBuffer
 } from 'graphics';
 import { mat4, vec4 } from 'gl-matrix';
 import { ArcBallController } from './arcball_controller';
@@ -16,11 +9,10 @@ import { Renderer } from './renderer';
 import { MipmapGenerator } from './mipmap_generator';
 import { ModelLoader, ModelResources } from './model_loader';
 import { ImageRenderer } from './image_renderer';
+import { MeshRenderer } from './mesh_renderer';
 // import { CopyCommandBuffer } from 'graphics/src/core/copy_command_buffer';
 
 export class SceneRenderer extends Renderer {
-    private _pipeline?: GraphicsPipeline;
-
     private _viewMatrixBuffer: WGPUBuffer;
 
     private _projMatrixBuffer: WGPUBuffer;
@@ -45,26 +37,18 @@ export class SceneRenderer extends Renderer {
 
     private _modelMatrix = mat4.create();
 
-    // model data
-    private _vertexBuffers: WGPUBuffer[] = [];
-    private _indexBuffer?: WGPUBuffer;
-    private _diffuseTexture?: WGPUTexture;
-    private _normalTexture?: WGPUTexture;
-    private _occlusionTexture?: WGPUTexture;
-    private _emissiveTexture?: WGPUTexture;
-    private _metallicRoughnessTexture?: WGPUTexture;
-
     private _alwaysUpdate = true;
 
     private _skyRenderer: SkyRenderer;
     private _imageRenderer: ImageRenderer;
+    private _meshRenderer: MeshRenderer;
     private _mipmapGenerator: MipmapGenerator;
+
+    private _modelResources: ModelResources;
 
     private _modelLoader: ModelLoader;
 
     private _debug = false;
-
-    private _mark = false;
 
     public constructor(graphicsDevice: GraphicsDevice) {
         super(graphicsDevice);
@@ -74,22 +58,13 @@ export class SceneRenderer extends Renderer {
         this._mipmapGenerator = new MipmapGenerator(graphicsDevice);
         this._modelLoader = new ModelLoader(graphicsDevice);
 
-        this._modelLoader.load('models/DamagedHelmet/DamagedHelmet.gltf').then(({
-            diffuseTexture, occlusionTexture, normalTexture, metallicRoughnessTexture, emissiveTexture,
-            matrix, vertexBuffers, indexBuffer }: ModelResources) => {
-            this._diffuseTexture = diffuseTexture;
-            this._occlusionTexture = occlusionTexture;
-            this._normalTexture = normalTexture;
-            this._metallicRoughnessTexture = metallicRoughnessTexture;
-            this._emissiveTexture = emissiveTexture;
-            this._modelMatrix = matrix || mat4.create();
-            this._vertexBuffers = vertexBuffers;
-            this._indexBuffer = indexBuffer;
+        this._modelLoader.load('models/DamagedHelmet/DamagedHelmet.gltf').then((res: ModelResources) => {
+            this._modelResources = res;
+            this._modelMatrix = res.matrix || mat4.create(); //todo
 
             this._needUpdate = true;
         })
-
-        this._setupPipeline();
+        this._meshRenderer = new MeshRenderer(graphicsDevice);
         this._skyRenderer.load('images/birchwood_4k.hdr').then(res => {
             this._needUpdate = true;
         });
@@ -128,6 +103,7 @@ export class SceneRenderer extends Renderer {
         observer.observe(this._graphicsDevice.canvas);
     }
 
+    // todo: ecs
     public update() {
         if (this._controller.needUpdate) {
             const view = this._controller.getMatrix();
@@ -139,7 +115,12 @@ export class SceneRenderer extends Renderer {
 
             this._needUpdate = true;
         }
-        this._modelMatrixBuffer.update(new Float32Array(this._modelMatrix));
+
+        // todo: dirty mark
+        {
+            this._modelMatrixBuffer.update(new Float32Array(this._modelMatrix));
+            // this._needUpdate = true;
+        }
     }
 
     public render(): void {
@@ -154,21 +135,15 @@ export class SceneRenderer extends Renderer {
         // }
 
         if (this._needUpdate) {
-            if (this._pipeline && this._vertexBuffers.length
-                && this._indexBuffer && this._diffuseTexture
-                && this._emissiveTexture && this._normalTexture
-                && this._metallicRoughnessTexture && this._occlusionTexture) {
-                const cmd = this._graphicsDevice.beginCommand();
+            const cmd = this._graphicsDevice.beginCommand();
 
-                this._skyRenderer.renderEnvMap(cmd, this._mipmapGenerator);
+            this._preprocess(cmd);
 
-                this._renderMesh(cmd, this._pipeline, this._diffuseTexture, this._emissiveTexture,
-                    this._normalTexture, this._metallicRoughnessTexture, this._occlusionTexture, this._indexBuffer);
+            this._renderScene(cmd);
 
-                this._postprocess(cmd);
+            this._postprocess(cmd);
 
-                this._present(cmd, this._resolvedTexture);
-            }
+            this._present(cmd, this._resolvedTexture);
 
             this._graphicsDevice.submit();
         }
@@ -179,42 +154,30 @@ export class SceneRenderer extends Renderer {
     }
 
     public destroy(): void {
-        this._vertexBuffers.forEach(buffer => buffer.destroy());
-        this._indexBuffer?.destroy();
-        this._diffuseTexture?.destroy();
-        this._occlusionTexture?.destroy();
-        this._emissiveTexture?.destroy();
-        this._metallicRoughnessTexture?.destroy();
-        this._emissiveTexture?.destroy();
+        this._modelResources.vertexBuffers.forEach(buffer => buffer.destroy());
+        this._modelResources.indexBuffer?.destroy();
+        this._modelResources.diffuseTexture?.destroy();
+        this._modelResources.occlusionTexture?.destroy();
+        this._modelResources.emissiveTexture?.destroy();
+        this._modelResources.metallicRoughnessTexture?.destroy();
+        this._modelResources.emissiveTexture?.destroy();
 
         this._controller.destroy();
     }
 
-    private _renderMesh(cmd: RenderCommandBuffer, pipeline: GraphicsPipeline, diffuseTexture: WGPUTexture,
-        emissiveTexture: WGPUTexture, normalTexture: WGPUTexture, metallicRoughnessTexture: WGPUTexture, occlusionTexture: WGPUTexture,
-        indexBuffer: WGPUBuffer,
-    ) {
+    private _preprocess(cmd: RenderCommandBuffer) {
+        this._skyRenderer.renderEnvMap(cmd, this._mipmapGenerator);
+    }
+
+    private _renderScene(cmd: RenderCommandBuffer) {
         this._graphicsDevice.beginEvent(cmd, 'render mesh');
         this._graphicsDevice.beginRenderPass(cmd,
             [RenderPassImage.renderTarget({ resource: this._colorTexture, resolveTarget: this._resolvedTexture, load_op: EN_LOAD_OP.CLEAR }),
             RenderPassImage.depthStencil({ resource: this._depthStencilTexture, load_op: EN_LOAD_OP.CLEAR })]
         );
 
-        this._graphicsDevice.bindPipeline(cmd, pipeline);
-        this._graphicsDevice.bindVertexBuffers(cmd, this._vertexBuffers, 0);
-        this._graphicsDevice.bindIndexBuffer(cmd, indexBuffer, EN_INDEX_BUFFER_FORMAT.UINT32, 0);
-        this._graphicsDevice.bindResource(cmd, this._viewMatrixBuffer, 0);
-        this._graphicsDevice.bindResource(cmd, this._projMatrixBuffer, 1);
-        this._graphicsDevice.bindResource(cmd, this._modelMatrixBuffer, 2);
-        this._graphicsDevice.bindSampler(cmd, this._sampler, 3);
-        this._graphicsDevice.bindResource(cmd, diffuseTexture, 4);
-        this._graphicsDevice.bindResource(cmd, emissiveTexture, 5);
-        this._graphicsDevice.bindResource(cmd, normalTexture, 6);
-        this._graphicsDevice.bindResource(cmd, metallicRoughnessTexture, 7);
-        this._graphicsDevice.bindResource(cmd, occlusionTexture, 8);
-        this._graphicsDevice.bindResource(cmd, this._skyRenderer.envrenderingColorTextureFiltered, 9);
-        this._graphicsDevice.bindResource(cmd, this._cameraPosBuffer, 10);
-        this._graphicsDevice.drawIndexed(cmd, indexBuffer.desc.count);
+        this._meshRenderer.render(cmd, this._modelResources, this._skyRenderer.envrenderingColorTextureFiltered,
+            this._viewMatrixBuffer, this._projMatrixBuffer, this._modelMatrixBuffer, this._cameraPosBuffer);
 
         this._skyRenderer.render(cmd);
 
@@ -234,118 +197,6 @@ export class SceneRenderer extends Renderer {
 
     private _postprocess(cmd: RenderCommandBuffer) {
 
-    }
-
-    private async _setupPipeline() {
-        const [vs, ps] = await Promise.all([this._graphicsDevice.createShader('shaders/mesh_vs.wgsl'), this._graphicsDevice.createShader('shaders/mesh_ps.wgsl')]);
-
-        const il: InputLayout = {
-            elements: [
-                {
-                    semanticIndex: 0,
-                    format: EN_FORMAT.R32G32B32_FLOAT,
-                    alignedByteOffset: 0,
-                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
-                },
-                {
-                    semanticIndex: 1,
-                    format: EN_FORMAT.R32G32B32_FLOAT,
-                    alignedByteOffset: 0,
-                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
-                },
-                {
-                    semanticIndex: 2,
-                    format: EN_FORMAT.R32G32_FLOAT,
-                    alignedByteOffset: 0,
-                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
-                },
-                {
-                    semanticIndex: 3,
-                    format: EN_FORMAT.R32G32B32A32_FLOAT,
-                    alignedByteOffset: 0,
-                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
-                },
-                // {
-                //     "COLOR",
-                //     0,
-                //     Rendering:: Format:: R8G8B8A8_UNORM,
-                //         0,
-                //         Rendering:: InputLayout:: APPEND_ALIGNED_ELEMENT,
-                //             Rendering:: InputClassification:: PER_VERTEX_DATA
-                // },
-            ]
-        };
-
-        const dss: DepthStencilState = {
-            depthEnable: true,
-            stencilEnable: false,
-            depthBoundsTestEnable: false,
-            depthWriteMask: EN_DEPTH_WRITE_MASK.ALL,
-            depthFunc: EN_COMPARISION_FUNC.LESS,
-            stencilReadMask: 0,
-            stencilWriteMask: 0xff,
-            frontFace: {
-                stencilFunc: EN_COMPARISION_FUNC.ALWAYS,
-                stencilPassOp: EN_STENCIL_OP.REPLACE,
-                stencilFailOp: EN_STENCIL_OP.KEEP,
-                stencilDepthFailOp: EN_STENCIL_OP.KEEP,
-            },
-            backFace: {
-                stencilFunc: EN_COMPARISION_FUNC.ALWAYS,
-                stencilPassOp: EN_STENCIL_OP.REPLACE,
-                stencilFailOp: EN_STENCIL_OP.KEEP,
-                stencilDepthFailOp: EN_STENCIL_OP.KEEP,
-            }
-        };
-
-        const rs: RasterizerState = {
-            fillMode: EN_FILL_MODE.SOLID,
-            cullMode: EN_CULL_MODE.BACK,
-            depthBias: 0,
-            depthBiasClamp: 0,
-            slopeScaledDepthBias: 0,
-            depthClipEnable: false, // not supported
-            multisampleEnable: true,
-            antialiasedLineEnable: false,
-            conservativeRasterizationEnable: false,
-            forcedSampleCount: 0,
-            lineWidth: 1,
-            frontCounterClockwise: true,
-        };
-
-        const bs: BlendState = {
-            renderTarget: [
-                {
-                    srcBlend: EN_BLEND.SRC_ALPHA,
-                    destBlend: EN_BLEND.INV_SRC_ALPHA,
-                    blendOp: EN_BLEND_OP.ADD,
-                    srcBlendAlpha: EN_BLEND.ONE,
-                    destBlendAlpha: EN_BLEND.INV_SRC_ALPHA,
-                    blendOpAlpha: EN_BLEND_OP.ADD,
-                    blendEnable: true,
-                    renderTargetWriteMask: EN_COLOR_WRITE.ENABLE_ALL
-                }
-            ],
-            alphaToCoverageEnable: false,
-            independentBlendEnable: false,
-        };
-
-        this._pipeline = this._graphicsDevice.createPipeline({
-            vs,
-            ps,
-            topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
-
-            il,
-            bs,
-            rs,
-            dss,
-            patchControlPoints: 1,
-
-            sampleMask: 0xFFFFFFFF,
-            name: 'color',
-        })
-
-        this._needUpdate = true;
     }
 
     private _createTextures() {
