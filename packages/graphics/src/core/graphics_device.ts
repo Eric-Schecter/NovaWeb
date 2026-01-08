@@ -305,7 +305,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         let depthStencilAttachment: GPURenderPassDepthStencilAttachment | undefined;
 
         for (const renderpassImage of renderpassImages) {
-            const { texture, type, loadop, storeop, subresource } = renderpassImage;
+            const { texture, type, loadop, storeop, subresource, resolveTarget } = renderpassImage;
             const { clear, format } = texture.desc;
 
             switch (type) {
@@ -324,6 +324,7 @@ export class GraphicsDevice implements IGraphicsDevice {
 
                     const colorAttachment: GPURenderPassColorAttachment = {
                         view,
+                        resolveTarget: resolveTarget?.resource,
                         loadOp: convertLoadOp(loadop),
                         storeOp: convertStoreOp(storeop),
                         clearValue: {

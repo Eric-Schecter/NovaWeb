@@ -6,7 +6,6 @@ export enum EN_RENDERTARGET_TYPE {
     DEPTH_STENCIL,
     RESOLVE, // resolve render target (color)
     RESOLVE_DEPTH,
-    // SHADING_RATE_SOURCE,
 }
 
 export enum EN_LOAD_OP {
@@ -26,6 +25,7 @@ export enum EN_DEPTH_RESOLVE_MODE {
 
 type RenderTargetParmas = {
     resource: WGPUTexture,
+    resolveTarget?: WGPUTexture,
     load_op?: EN_LOAD_OP,
     store_op?: EN_STORE_OP,
     layout_before?: EN_RESOURCE_STATE,
@@ -35,6 +35,7 @@ type RenderTargetParmas = {
 
 type DepthStencilTargetParmas = {
     resource: WGPUTexture,
+    resolveTarget?: WGPUTexture,
     load_op?: EN_LOAD_OP,
     store_op?: EN_STORE_OP,
     layout_before?: EN_RESOURCE_STATE,
@@ -50,7 +51,9 @@ export class RenderPassImage {
 
     texture: WGPUTexture;
 
-    subresource = -1;
+    resolveTarget?: WGPUTexture;
+
+    subresource = 0;
 
     storeop = EN_STORE_OP.STORE;
 
@@ -64,15 +67,17 @@ export class RenderPassImage {
 
     public static renderTarget({
         resource,
+        resolveTarget = undefined,
         load_op = EN_LOAD_OP.LOAD,
         store_op = EN_STORE_OP.STORE,
         layout_before = EN_RESOURCE_STATE.SHADER_RESOURCE,
         layout_after = EN_RESOURCE_STATE.SHADER_RESOURCE,
-        subresource_RTV = -1 }: RenderTargetParmas
+        subresource_RTV = 0 }: RenderTargetParmas
     ): RenderPassImage {
         const image = new RenderPassImage();
         image.type = EN_RENDERTARGET_TYPE.RENDERTARGET;
         image.texture = resource;
+        image.resolveTarget = resolveTarget;
         image.loadop = load_op;
         image.storeop = store_op;
         image.layoutBefore = layout_before;
@@ -89,7 +94,7 @@ export class RenderPassImage {
         layout_before = EN_RESOURCE_STATE.DEPTHSTENCIL,
         layout = EN_RESOURCE_STATE.DEPTHSTENCIL,
         layout_after = EN_RESOURCE_STATE.DEPTHSTENCIL,
-        subresource_DSV = -1 }: DepthStencilTargetParmas
+        subresource_DSV = 0 }: DepthStencilTargetParmas
     ): RenderPassImage {
         const image = new RenderPassImage();
         image.type = EN_RENDERTARGET_TYPE.DEPTH_STENCIL;
@@ -102,18 +107,4 @@ export class RenderPassImage {
         image.subresource = subresource_DSV;
         return image;
     }
-
-    // public static shadingRateSource(
-    //     resource: Texture,
-    //     layout_before = EN_RESOURCE_STATE.SHADING_RATE_SOURCE,
-    //     layout_after = EN_RESOURCE_STATE.SHADING_RATE_SOURCE,
-    // ): RenderPassImage {
-    //     const image = new RenderPassImage();
-    //     image.type = EN_RENDERTARGET_TYPE.SHADING_RATE_SOURCE;
-    //     image.texture = resource;
-    //     image.layoutBefore = layout_before;
-    //     image.layout = EN_RESOURCE_STATE.SHADING_RATE_SOURCE;
-    //     image.layoutAfter = layout_after;
-    //     return image;
-    // }
 }

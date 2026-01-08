@@ -59,6 +59,7 @@ fn main(@builtin(global_invocation_id) DTid: vec3<u32>) {
     }
 
     let uv = (vec2<f32>(DTid.xy) + vec2(0.5)) * mipgen.outputResolution_rcp;
+
     let N = uv_to_cubemap(uv, DTid.z);
 
     let color = textureSampleLevel(inputTexture, texSampler, N, 0);

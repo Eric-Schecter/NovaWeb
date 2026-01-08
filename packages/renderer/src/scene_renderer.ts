@@ -15,6 +15,7 @@ import { SkyRenderer } from './sky_renderer';
 import { Renderer } from './renderer';
 import { MipmapGenerator } from './mipmap_generator';
 import { ModelLoader, ModelResources } from './model_loader';
+import { ImageRenderer } from './image_renderer';
 // import { CopyCommandBuffer } from 'graphics/src/core/copy_command_buffer';
 
 export class SceneRenderer extends Renderer {
@@ -33,6 +34,8 @@ export class SceneRenderer extends Renderer {
     private _colorTexture: WGPUTexture;
 
     private _depthStencilTexture: WGPUTexture;
+
+    private _resolvedTexture: WGPUTexture;
 
     private _textures: WGPUTexture[] = [];
 
@@ -54,7 +57,7 @@ export class SceneRenderer extends Renderer {
     private _alwaysUpdate = true;
 
     private _skyRenderer: SkyRenderer;
-
+    private _imageRenderer: ImageRenderer;
     private _mipmapGenerator: MipmapGenerator;
 
     private _modelLoader: ModelLoader;
@@ -67,6 +70,7 @@ export class SceneRenderer extends Renderer {
         super(graphicsDevice);
 
         this._skyRenderer = new SkyRenderer(graphicsDevice);
+        this._imageRenderer = new ImageRenderer(graphicsDevice);
         this._mipmapGenerator = new MipmapGenerator(graphicsDevice);
         this._modelLoader = new ModelLoader(graphicsDevice);
 
@@ -86,11 +90,11 @@ export class SceneRenderer extends Renderer {
         })
 
         this._setupPipeline();
-        this._skyRenderer.load('images/birchwood_4k.hdr').then(res=>{
+        this._skyRenderer.load('images/birchwood_4k.hdr').then(res => {
             this._needUpdate = true;
         });
         // this._skyRenderer.load('images/HDR_Light_Studio_Free_HDRI_Design_14.hdr');
-        this._createMSAATextures();
+        this._createTextures();
 
         const { width, height } = this._graphicsDevice.canvas;
         mat4.perspectiveZO(this._projMatrix, 45, width / height, 0.1, 1000.0);
@@ -162,6 +166,8 @@ export class SceneRenderer extends Renderer {
                     this._normalTexture, this._metallicRoughnessTexture, this._occlusionTexture, this._indexBuffer);
 
                 this._postprocess(cmd);
+
+                this._present(cmd, this._resolvedTexture);
             }
 
             this._graphicsDevice.submit();
@@ -169,9 +175,7 @@ export class SceneRenderer extends Renderer {
 
         this._needUpdate = this._alwaysUpdate;
 
-        requestAnimationFrame(() =>
-            this.render()
-        );
+        requestAnimationFrame(() => this.render());
     }
 
     public destroy(): void {
@@ -191,9 +195,9 @@ export class SceneRenderer extends Renderer {
         indexBuffer: WGPUBuffer,
     ) {
         this._graphicsDevice.beginEvent(cmd, 'render mesh');
-        this._graphicsDevice.beginRenderPassSC(cmd,
-            RenderPassImage.renderTarget({ resource: this._colorTexture, load_op: EN_LOAD_OP.CLEAR }),
-            RenderPassImage.depthStencil({ resource: this._depthStencilTexture, load_op: EN_LOAD_OP.CLEAR })
+        this._graphicsDevice.beginRenderPass(cmd,
+            [RenderPassImage.renderTarget({ resource: this._colorTexture, resolveTarget: this._resolvedTexture, load_op: EN_LOAD_OP.CLEAR }),
+            RenderPassImage.depthStencil({ resource: this._depthStencilTexture, load_op: EN_LOAD_OP.CLEAR })]
         );
 
         this._graphicsDevice.bindPipeline(cmd, pipeline);
@@ -218,128 +222,137 @@ export class SceneRenderer extends Renderer {
         this._graphicsDevice.endEvent(cmd);
     }
 
+    private _present(cmd: RenderCommandBuffer, texture: WGPUTexture) {
+        this._graphicsDevice.beginEvent(cmd, 'present');
+        this._graphicsDevice.beginRenderPassSC(cmd);
+
+        this._imageRenderer.render(cmd, texture);
+
+        this._graphicsDevice.endRenderPass(cmd);
+        this._graphicsDevice.endEvent(cmd);
+    }
+
     private _postprocess(cmd: RenderCommandBuffer) {
 
     }
 
     private async _setupPipeline() {
-        {
-            const [vs, ps] = await Promise.all([this._graphicsDevice.createShader('shaders/mesh_vs.wgsl'), this._graphicsDevice.createShader('shaders/mesh_ps.wgsl')]);
+        const [vs, ps] = await Promise.all([this._graphicsDevice.createShader('shaders/mesh_vs.wgsl'), this._graphicsDevice.createShader('shaders/mesh_ps.wgsl')]);
 
-            const il: InputLayout = {
-                elements: [
-                    {
-                        semanticIndex: 0,
-                        format: EN_FORMAT.R32G32B32_FLOAT,
-                        alignedByteOffset: 0,
-                        inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
-                    },
-                    {
-                        semanticIndex: 1,
-                        format: EN_FORMAT.R32G32B32_FLOAT,
-                        alignedByteOffset: 0,
-                        inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
-                    },
-                    {
-                        semanticIndex: 2,
-                        format: EN_FORMAT.R32G32_FLOAT,
-                        alignedByteOffset: 0,
-                        inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
-                    },
-                    {
-                        semanticIndex: 3,
-                        format: EN_FORMAT.R32G32B32A32_FLOAT,
-                        alignedByteOffset: 0,
-                        inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
-                    },
-                    // {
-                    //     "COLOR",
-                    //     0,
-                    //     Rendering:: Format:: R8G8B8A8_UNORM,
-                    //         0,
-                    //         Rendering:: InputLayout:: APPEND_ALIGNED_ELEMENT,
-                    //             Rendering:: InputClassification:: PER_VERTEX_DATA
-                    // },
-                ]
-            };
-
-            const dss: DepthStencilState = {
-                depthEnable: true,
-                stencilEnable: false,
-                depthBoundsTestEnable: false,
-                depthWriteMask: EN_DEPTH_WRITE_MASK.ALL,
-                depthFunc: EN_COMPARISION_FUNC.LESS,
-                stencilReadMask: 0,
-                stencilWriteMask: 0xff,
-                frontFace: {
-                    stencilFunc: EN_COMPARISION_FUNC.ALWAYS,
-                    stencilPassOp: EN_STENCIL_OP.REPLACE,
-                    stencilFailOp: EN_STENCIL_OP.KEEP,
-                    stencilDepthFailOp: EN_STENCIL_OP.KEEP,
+        const il: InputLayout = {
+            elements: [
+                {
+                    semanticIndex: 0,
+                    format: EN_FORMAT.R32G32B32_FLOAT,
+                    alignedByteOffset: 0,
+                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
                 },
-                backFace: {
-                    stencilFunc: EN_COMPARISION_FUNC.ALWAYS,
-                    stencilPassOp: EN_STENCIL_OP.REPLACE,
-                    stencilFailOp: EN_STENCIL_OP.KEEP,
-                    stencilDepthFailOp: EN_STENCIL_OP.KEEP,
+                {
+                    semanticIndex: 1,
+                    format: EN_FORMAT.R32G32B32_FLOAT,
+                    alignedByteOffset: 0,
+                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
+                },
+                {
+                    semanticIndex: 2,
+                    format: EN_FORMAT.R32G32_FLOAT,
+                    alignedByteOffset: 0,
+                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
+                },
+                {
+                    semanticIndex: 3,
+                    format: EN_FORMAT.R32G32B32A32_FLOAT,
+                    alignedByteOffset: 0,
+                    inputSlotClass: EN_INPUT_CLASSIFICATION.PER_VERTEX_DATA
+                },
+                // {
+                //     "COLOR",
+                //     0,
+                //     Rendering:: Format:: R8G8B8A8_UNORM,
+                //         0,
+                //         Rendering:: InputLayout:: APPEND_ALIGNED_ELEMENT,
+                //             Rendering:: InputClassification:: PER_VERTEX_DATA
+                // },
+            ]
+        };
+
+        const dss: DepthStencilState = {
+            depthEnable: true,
+            stencilEnable: false,
+            depthBoundsTestEnable: false,
+            depthWriteMask: EN_DEPTH_WRITE_MASK.ALL,
+            depthFunc: EN_COMPARISION_FUNC.LESS,
+            stencilReadMask: 0,
+            stencilWriteMask: 0xff,
+            frontFace: {
+                stencilFunc: EN_COMPARISION_FUNC.ALWAYS,
+                stencilPassOp: EN_STENCIL_OP.REPLACE,
+                stencilFailOp: EN_STENCIL_OP.KEEP,
+                stencilDepthFailOp: EN_STENCIL_OP.KEEP,
+            },
+            backFace: {
+                stencilFunc: EN_COMPARISION_FUNC.ALWAYS,
+                stencilPassOp: EN_STENCIL_OP.REPLACE,
+                stencilFailOp: EN_STENCIL_OP.KEEP,
+                stencilDepthFailOp: EN_STENCIL_OP.KEEP,
+            }
+        };
+
+        const rs: RasterizerState = {
+            fillMode: EN_FILL_MODE.SOLID,
+            cullMode: EN_CULL_MODE.BACK,
+            depthBias: 0,
+            depthBiasClamp: 0,
+            slopeScaledDepthBias: 0,
+            depthClipEnable: false, // not supported
+            multisampleEnable: true,
+            antialiasedLineEnable: false,
+            conservativeRasterizationEnable: false,
+            forcedSampleCount: 0,
+            lineWidth: 1,
+            frontCounterClockwise: true,
+        };
+
+        const bs: BlendState = {
+            renderTarget: [
+                {
+                    srcBlend: EN_BLEND.SRC_ALPHA,
+                    destBlend: EN_BLEND.INV_SRC_ALPHA,
+                    blendOp: EN_BLEND_OP.ADD,
+                    srcBlendAlpha: EN_BLEND.ONE,
+                    destBlendAlpha: EN_BLEND.INV_SRC_ALPHA,
+                    blendOpAlpha: EN_BLEND_OP.ADD,
+                    blendEnable: true,
+                    renderTargetWriteMask: EN_COLOR_WRITE.ENABLE_ALL
                 }
-            };
+            ],
+            alphaToCoverageEnable: false,
+            independentBlendEnable: false,
+        };
 
-            const rs: RasterizerState = {
-                fillMode: EN_FILL_MODE.SOLID,
-                cullMode: EN_CULL_MODE.BACK,
-                depthBias: 0,
-                depthBiasClamp: 0,
-                slopeScaledDepthBias: 0,
-                depthClipEnable: false, // not supported
-                multisampleEnable: true,
-                antialiasedLineEnable: false,
-                conservativeRasterizationEnable: false,
-                forcedSampleCount: 0,
-                lineWidth: 1,
-                frontCounterClockwise: true,
-            };
+        this._pipeline = this._graphicsDevice.createPipeline({
+            vs,
+            ps,
+            topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
 
-            const bs: BlendState = {
-                renderTarget: [
-                    {
-                        srcBlend: EN_BLEND.SRC_ALPHA,
-                        destBlend: EN_BLEND.INV_SRC_ALPHA,
-                        blendOp: EN_BLEND_OP.ADD,
-                        srcBlendAlpha: EN_BLEND.ONE,
-                        destBlendAlpha: EN_BLEND.INV_SRC_ALPHA,
-                        blendOpAlpha: EN_BLEND_OP.ADD,
-                        blendEnable: true,
-                        renderTargetWriteMask: EN_COLOR_WRITE.ENABLE_ALL
-                    }
-                ],
-                alphaToCoverageEnable: false,
-                independentBlendEnable: false,
-            };
+            il,
+            bs,
+            rs,
+            dss,
+            patchControlPoints: 1,
 
-            this._pipeline = this._graphicsDevice.createPipeline({
-                vs,
-                ps,
-                topology: EN_PRIMITIVE_TOPOLOGY.TRIANGLELIST,
+            sampleMask: 0xFFFFFFFF,
+            name: 'color',
+        })
 
-                il,
-                bs,
-                rs,
-                dss,
-                patchControlPoints: 1,
-
-                sampleMask: 0xFFFFFFFF,
-                name: 'color',
-            })
-
-            this._needUpdate = true;
-        }
+        this._needUpdate = true;
     }
 
-    private _createMSAATextures() {
-        const width = this._graphicsDevice.canvas.width;
-        const height = this._graphicsDevice.canvas.height;
+    private _createTextures() {
+        const { width, height } = this._graphicsDevice.canvas;
         const sampleCount = 4;
+
+        const colorFormat = EN_FORMAT.R8G8B8A8_UNORM;
 
         {
             this._colorTexture = this._graphicsDevice.createTexture({
@@ -350,11 +363,11 @@ export class SceneRenderer extends Renderer {
                 arraySize: 1,
                 mipLevels: 1,
                 usage: EN_USAGE.DEFAULT,
-                format: convertFormatFromWGPU(navigator.gpu.getPreferredCanvasFormat()),
+                format: colorFormat,
                 sampleCount,
                 bindFlags: EN_BIND_FLAG.RENDER_TARGET,
                 miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
-                clear: { color: vec4.fromValues(0.2, 0.2, 0.2, 0.2) },
+                clear: { color: vec4.fromValues(0.2, 0.2, 0.2, 1) },
                 layout: EN_RESOURCE_STATE.RENDERTARGET,
                 name: 'color render target'
             });
@@ -379,7 +392,26 @@ export class SceneRenderer extends Renderer {
             });
         }
 
-        this._textures.push(this._colorTexture, this._depthStencilTexture);
+        {
+            this._resolvedTexture = this._graphicsDevice.createTexture({
+                type: EN_TEX_TYPE.TEXTURE_2D,
+                width,
+                height,
+                depth: 1,
+                arraySize: 1,
+                mipLevels: 1,
+                usage: EN_USAGE.DEFAULT,
+                format: colorFormat,
+                sampleCount: 1,
+                bindFlags: EN_BIND_FLAG.RENDER_TARGET | EN_BIND_FLAG.SHADER_RESOURCE,
+                miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
+                clear: { color: vec4.fromValues(0.2, 0.2, 0.2, 1) },
+                layout: EN_RESOURCE_STATE.RENDERTARGET,
+                name: 'color render target resolved'
+            });
+        }
+
+        this._textures.push(this._colorTexture, this._depthStencilTexture, this._resolvedTexture);
     }
 
     // private async _getDataFromBuffer(buffer: WGPUBuffer, width: number, height: number, bytesPerRow: number) {
