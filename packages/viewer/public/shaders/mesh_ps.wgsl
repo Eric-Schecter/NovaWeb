@@ -21,32 +21,6 @@ struct VertexOutput {
     @location(3) tangent: vec4<f32>,
 };
 
-// fn tonemap(x: vec3<f32>) -> vec3<f32>
-// {
-//     return x / (x + 1.0); // Reinhard tonemap
-// }
-
-fn tonemap(color: vec3<f32>) -> vec3<f32> {
-    let m1 = mat3x3<f32>(
-        vec3<f32>( 0.59719, 0.07600, 0.02840),
-        vec3<f32>( 0.35458, 0.90834, 0.13383),
-        vec3<f32>( 0.04823, 0.01566, 0.83777)
-    );
-    let v = color* m1;
-
-    let a = v * (v + vec3<f32>(0.0245786)) - vec3<f32>(0.000090537);
-    let b = v * (vec3<f32>(0.983729) * v + vec3<f32>(0.4329510)) + vec3<f32>(0.238081);
-
-    let m2 = mat3x3<f32>(
-        vec3<f32>( 1.60475, -0.10208, -0.00327),
-        vec3<f32>(-0.53108,  1.10813, -0.07276),
-        vec3<f32>(-0.07367, -0.00605,  1.07602)
-    );
-    let tonemapped = (a / b) * m2;
-
-    return clamp(tonemapped, vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
 fn getAmbient(N:vec3<f32>) -> vec3<f32> {
     let mips = textureNumLevels(cubemap);
     let maxMip = f32(mips - 1);
@@ -85,7 +59,7 @@ fn EnvironmentReflection_Global(R: vec3<f32>, F:vec3<f32>, roughness: f32) -> ve
 {
     let mips = textureNumLevels(cubemap);
     let maxMip = f32(mips - 1);
-    let mip = roughness * maxMip + 1; // todo: remove 1
+    let mip = roughness * maxMip;
     return textureSampleLevel(cubemap, linearSampler, R, mip).rgb * F;
 }
 

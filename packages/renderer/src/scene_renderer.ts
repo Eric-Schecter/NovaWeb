@@ -10,6 +10,7 @@ import { MipmapGenerator } from './mipmap_generator';
 import { ModelLoader, ModelResources } from './model_loader';
 import { ImageRenderer } from './image_renderer';
 import { MeshRenderer } from './mesh_renderer';
+import { Tonemap } from './pass/tonemap';
 // import { CopyCommandBuffer } from 'graphics/src/core/copy_command_buffer';
 
 export class SceneRenderer extends Renderer {
@@ -27,7 +28,8 @@ export class SceneRenderer extends Renderer {
 
     private _depthStencilTexture: WGPUTexture;
 
-    private _resolvedTexture: WGPUTexture;
+    private _resolvedTexture1: WGPUTexture;
+    private _resolvedTexture2: WGPUTexture;
 
     private _textures: WGPUTexture[] = [];
 
@@ -48,6 +50,8 @@ export class SceneRenderer extends Renderer {
 
     private _modelLoader: ModelLoader;
 
+    private _tonemap: Tonemap;
+
     private _debug = false;
 
     public constructor(graphicsDevice: GraphicsDevice) {
@@ -65,11 +69,13 @@ export class SceneRenderer extends Renderer {
             this._needUpdate = true;
         })
         this._meshRenderer = new MeshRenderer(graphicsDevice);
-        this._skyRenderer.load('images/birchwood_4k.hdr').then(res => {
+        this._skyRenderer.load('images/birchwood_4k.hdr').then(() => {
             this._needUpdate = true;
         });
         // this._skyRenderer.load('images/HDR_Light_Studio_Free_HDRI_Design_14.hdr');
         this._createTextures();
+
+        this._tonemap = new Tonemap(graphicsDevice);
 
         const { width, height } = this._graphicsDevice.canvas;
         mat4.perspectiveZO(this._projMatrix, 45, width / height, 0.1, 1000.0);
@@ -141,9 +147,9 @@ export class SceneRenderer extends Renderer {
 
             this._renderScene(cmd);
 
-            this._postprocess(cmd);
+            const res = this._postprocess(cmd);
 
-            this._present(cmd, this._resolvedTexture);
+            this._present(cmd, res);
 
             this._graphicsDevice.submit();
         }
@@ -172,7 +178,7 @@ export class SceneRenderer extends Renderer {
     private _renderScene(cmd: RenderCommandBuffer) {
         this._graphicsDevice.beginEvent(cmd, 'render mesh');
         this._graphicsDevice.beginRenderPass(cmd,
-            [RenderPassImage.renderTarget({ resource: this._colorTexture, resolveTarget: this._resolvedTexture, load_op: EN_LOAD_OP.CLEAR }),
+            [RenderPassImage.renderTarget({ resource: this._colorTexture, resolveTarget: this._resolvedTexture1, load_op: EN_LOAD_OP.CLEAR }),
             RenderPassImage.depthStencil({ resource: this._depthStencilTexture, load_op: EN_LOAD_OP.CLEAR })]
         );
 
@@ -196,14 +202,18 @@ export class SceneRenderer extends Renderer {
     }
 
     private _postprocess(cmd: RenderCommandBuffer) {
+        this._tonemap.render(cmd, this._resolvedTexture1, this._resolvedTexture2);
 
+        [this._resolvedTexture2, this._resolvedTexture1] = [this._resolvedTexture1, this._resolvedTexture2];
+
+        return this._resolvedTexture1;
     }
 
     private _createTextures() {
         const { width, height } = this._graphicsDevice.canvas;
         const sampleCount = 4;
 
-        const colorFormat = EN_FORMAT.R8G8B8A8_UNORM;
+        const colorFormat = EN_FORMAT.R16G16B16A16_FLOAT;
 
         {
             this._colorTexture = this._graphicsDevice.createTexture({
@@ -244,7 +254,7 @@ export class SceneRenderer extends Renderer {
         }
 
         {
-            this._resolvedTexture = this._graphicsDevice.createTexture({
+            const desc = {
                 type: EN_TEX_TYPE.TEXTURE_2D,
                 width,
                 height,
@@ -254,15 +264,21 @@ export class SceneRenderer extends Renderer {
                 usage: EN_USAGE.DEFAULT,
                 format: colorFormat,
                 sampleCount: 1,
-                bindFlags: EN_BIND_FLAG.RENDER_TARGET | EN_BIND_FLAG.SHADER_RESOURCE,
+                bindFlags: EN_BIND_FLAG.RENDER_TARGET | EN_BIND_FLAG.SHADER_RESOURCE | EN_BIND_FLAG.UNORDERED_ACCESS,
                 miscFlags: EN_RESOURCE_MISC_FLAG.NONE,
                 clear: { color: vec4.fromValues(0.2, 0.2, 0.2, 1) },
                 layout: EN_RESOURCE_STATE.RENDERTARGET,
                 name: 'color render target resolved'
-            });
+            };
+            this._resolvedTexture1 = this._graphicsDevice.createTexture(desc);
+            this._resolvedTexture2 = this._graphicsDevice.createTexture(desc);
         }
 
-        this._textures.push(this._colorTexture, this._depthStencilTexture, this._resolvedTexture);
+        this._textures.push(
+            this._colorTexture,
+            this._depthStencilTexture,
+            this._resolvedTexture1,
+            this._resolvedTexture2);
     }
 
     // private async _getDataFromBuffer(buffer: WGPUBuffer, width: number, height: number, bytesPerRow: number) {
