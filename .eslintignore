@@ -1,0 +1,8 @@
+node_modules/
+dist/
+types/
+test/
+webpack/
+.eslintrc.js
+**/*.d.ts
+env.js
