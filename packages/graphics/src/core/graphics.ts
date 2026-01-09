@@ -1032,7 +1032,7 @@ export function convertFormatToWGPU(value: EN_FORMAT): GPUTextureFormat {
         case EN_FORMAT.R32G32B32_UINT:
         case EN_FORMAT.R32G32B32_SINT:
         default: {
-            console.error('not supported format');
+            console.error(`not supported format:${value}`);
             return undefined as any;
         }
     }

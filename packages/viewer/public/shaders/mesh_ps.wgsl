@@ -104,7 +104,7 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     let surfaceMap = textureSample(metallicRoughnessTexture, linearSampler, input.uv);
     let roughness = surfaceMap.g;
     let metalness = surfaceMap.b;
-    let reflectance = surfaceMap.a;
+    let reflectance = 0.04f;
     let albedo = diffuse.rgb * (1.f - max(reflectance, metalness));
     let f0 = mix(vec3(reflectance), diffuse.rgb, metalness);
 
@@ -133,13 +133,4 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     let color = applyLighting(lighting, albedo, emissive, F, occlusion);
 
     return color;
-
-    // return color;
-
-    // return vec4<f32>(tonemap(color.rgb), color.a);
-
-    // let tonemapped = color.rgb / (color.rgb + vec3<f32>(1.0));
-    // let gammaCorrected = pow(tonemapped, vec3<f32>(1.0 / 2.2));
-
-    // return vec4<f32>(gammaCorrected, color.a);
 }

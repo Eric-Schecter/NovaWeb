@@ -35,10 +35,10 @@ export class ModelLoader {
             // todo: one material for now
             const [material] = materials;
             res.diffuseTexture = await this._createTexture(material.getBaseColorTexture());
-            res.normalTexture = await this._createTexture(material.getNormalTexture());
-            res.occlusionTexture = await this._createTexture(material.getOcclusionTexture());
+            res.normalTexture = await this._createTexture(material.getNormalTexture(), false);
+            res.occlusionTexture = await this._createTexture(material.getOcclusionTexture(), false);
             res.emissiveTexture = await this._createTexture(material.getEmissiveTexture());
-            res.metallicRoughnessTexture = await this._createTexture(material.getMetallicRoughnessTexture());
+            res.metallicRoughnessTexture = await this._createTexture(material.getMetallicRoughnessTexture(), false);
 
             const baseColor = material.getBaseColorFactor();
             const metallic = material.getMetallicFactor();
@@ -97,7 +97,7 @@ export class ModelLoader {
         return res;
     }
 
-    private async _createTexture(texture: Texture | null) {
+    private async _createTexture(texture: Texture | null, isSRGB = true) {
         if (!texture) {
             return;
         }
@@ -113,7 +113,7 @@ export class ModelLoader {
             depth: 1,
             arraySize: 1,
             mipLevels: 1,
-            format: EN_FORMAT.R8G8B8A8_UNORM,
+            format: isSRGB ? EN_FORMAT.R8G8B8A8_UNORM_SRGB : EN_FORMAT.R8G8B8A8_UNORM,
             sampleCount: 1,
             usage: EN_USAGE.DEFAULT,
             bindFlags: EN_BIND_FLAG.SHADER_RESOURCE,

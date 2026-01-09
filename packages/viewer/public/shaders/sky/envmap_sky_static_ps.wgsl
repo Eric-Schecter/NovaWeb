@@ -6,7 +6,7 @@ const PI: f32 = 3.141592653589793;
 fn getStaticSkyColor(V:vec3<f32>) -> vec3<f32>
 {
     // todo: cubemap
-    let uv = (vec2(-atan2(V.z, V.x) / PI, -V.y) + 1.0) * 0.5;
+    let uv = (vec2(-atan2(V.z, V.x) / PI, V.y) + 1.0) * 0.5;
     // sky = textureSampleBias(texture, sampler_linear_clamp, uv, 0).rgb;
     var sky = textureSampleBias(texture, linearSampler, uv, 0).rgb;
 

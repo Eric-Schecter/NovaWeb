@@ -82,6 +82,7 @@ export class GraphicsDevice implements IGraphicsDevice {
         }
 
         const presentationFormat = navigator.gpu.getPreferredCanvasFormat();
+        console.log(`preferred format: ${presentationFormat}`);
         context.configure({
             device,
             format: presentationFormat,

@@ -69,9 +69,7 @@ export class SceneRenderer extends Renderer {
             this._needUpdate = true;
         })
         this._meshRenderer = new MeshRenderer(graphicsDevice);
-        this._skyRenderer.load('images/birchwood_4k.hdr').then(() => {
-            this._needUpdate = true;
-        });
+        this._skyRenderer.load('images/birchwood_4k.hdr');
         // this._skyRenderer.load('images/HDR_Light_Studio_Free_HDRI_Design_14.hdr');
         this._createTextures();
 
