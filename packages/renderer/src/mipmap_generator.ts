@@ -1,4 +1,4 @@
-import { EN_RESOURCE_MISC_FLAG, EN_TEX_TYPE, GraphicsDevice, WGPUBuffer, WGPUTexture, ComputePipeline, RenderCommandBuffer } from "graphics";
+import { EN_RESOURCE_MISC_FLAG, EN_TEX_TYPE, GraphicsDevice, WGPUBuffer, WGPUTexture, ComputePipeline, RenderCommandBuffer } from "@eric-schecter/graphics";
 import { Renderer } from "./renderer";
 import { GENERATEMIPCHAIN_2D_BLOCK_SIZE } from "./constant";
 

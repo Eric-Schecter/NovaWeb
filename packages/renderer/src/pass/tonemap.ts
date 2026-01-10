@@ -1,4 +1,4 @@
-import { ComputePipeline, GraphicsDevice, RenderCommandBuffer, WGPUTexture } from "graphics";
+import { ComputePipeline, GraphicsDevice, RenderCommandBuffer, WGPUTexture } from "@eric-schecter/graphics";
 import { Renderer } from "../renderer";
 
 const POSTPROCESS_BLOCKSIZE = 8;

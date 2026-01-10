@@ -6,7 +6,7 @@ import {
     EN_TEX_TYPE, EN_USAGE, getFormatStride, getMipCount, GraphicsDevice, GraphicsPipeline, RasterizerState,
     SubresourceData, TextureDesc, WGPUBuffer, WGPUTexture,
     ComputePipeline, RenderCommandBuffer
-} from "graphics";
+} from "@eric-schecter/graphics";
 import { Renderer } from "./renderer";
 import { mat4, vec3, vec4, glMatrix } from "gl-matrix";
 import HDRjs from 'hdr.js';
@@ -99,7 +99,7 @@ export class SkyRenderer extends Renderer {
     }
 
     public renderEnvMap(cmd: RenderCommandBuffer, mipmapGenerator: MipmapGenerator) {
-        if (!this._envTexture) {
+        if (!this._envTexture || !this._skyEnvPipeline) {
             return;
         }
         this._setupEnvCameras();
@@ -142,6 +142,9 @@ export class SkyRenderer extends Renderer {
 
     // GGX importance sampling + Monte Carlo for specular IBL
     private _filterEnvMap(cmd: RenderCommandBuffer) {
+        if (!this._filterEnvMapPipeline) {
+            return;
+        }
         const { desc: { width, height, mipLevels } } = this._envrenderingColorTextureFiltered;
         let w = width;
         let h = height;

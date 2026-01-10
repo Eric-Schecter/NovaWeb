@@ -3,7 +3,7 @@ import {
     EN_DEPTH_WRITE_MASK, EN_FILL_MODE, EN_FORMAT, EN_INDEX_BUFFER_FORMAT, EN_INPUT_CLASSIFICATION, EN_PRIMITIVE_TOPOLOGY,
     EN_STENCIL_OP, GraphicsDevice, GraphicsPipeline, InputLayout,
     RasterizerState, RenderCommandBuffer, WGPUBuffer, WGPUTexture
-} from "graphics";
+} from "@eric-schecter/graphics";
 import { Renderer } from "./renderer";
 import { ModelResources } from "./model_loader";
 

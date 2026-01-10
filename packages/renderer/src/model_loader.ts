@@ -4,7 +4,7 @@ import { mat4, vec2, vec3, vec4 } from 'gl-matrix';
 import {
     EN_BIND_FLAG, EN_FORMAT, EN_RESOURCE_MISC_FLAG, EN_RESOURCE_STATE, EN_TEX_TYPE, EN_USAGE, getFormatStride,
     GPUBufferDesc, GraphicsDevice, SubresourceData, TextureDesc, WGPUBuffer, WGPUTexture
-} from 'graphics';
+} from "@eric-schecter/graphics";
 
 export type ModelResources = {
     matrix?: mat4,

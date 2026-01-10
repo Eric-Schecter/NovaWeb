@@ -1,4 +1,5 @@
-import { EN_BIND_FLAG, EN_COMPARISION_FUNC, EN_FILTER, EN_RESOURCE_MISC_FLAG, EN_SAMPLER_BORDER_COLOR, EN_TEXTURE_ADDRESS_MODE, EN_USAGE, GPUBufferDesc, GraphicsDevice, Sampler, SamplerDesc, WGPUTexture } from "graphics";
+import { EN_BIND_FLAG, EN_COMPARISION_FUNC, EN_FILTER, EN_RESOURCE_MISC_FLAG, EN_SAMPLER_BORDER_COLOR, EN_TEXTURE_ADDRESS_MODE,
+     EN_USAGE, GPUBufferDesc, GraphicsDevice, Sampler, SamplerDesc, WGPUTexture } from "@eric-schecter/graphics";
 
 export abstract class Renderer {
     protected _sampler: Sampler;

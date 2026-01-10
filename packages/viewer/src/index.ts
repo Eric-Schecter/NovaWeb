@@ -1,5 +1,5 @@
 import { SceneRenderer } from 'renderer';
-import { GraphicsDevice } from 'graphics';
+import { GraphicsDevice } from "@eric-schecter/graphics";
 
 async function init(): Promise<void> {
     const canvas = document.createElement('canvas');

@@ -1,7 +1,7 @@
 import {
     GraphicsDevice, EN_FORMAT, EN_BIND_FLAG, EN_RESOURCE_MISC_FLAG, EN_USAGE, EN_RESOURCE_STATE,
     WGPUBuffer, WGPUTexture, EN_TEX_TYPE, RenderPassImage, EN_LOAD_OP, RenderCommandBuffer
-} from 'graphics';
+} from "@eric-schecter/graphics";
 import { mat4, vec4 } from 'gl-matrix';
 import { ArcBallController } from './arcball_controller';
 import { SkyRenderer } from './sky_renderer';

@@ -4,9 +4,14 @@
     "main": "src/index.ts",
     "license": "MIT",
     "scripts": {
-        "start": "dopack-dev-server site --mode=development"
+        "start": "dopack-dev-server site --mode=development",
+        "build": "dopack site",
+        "deploy": "gh-pages -d dist"
     },
     "dependencies": {
         "renderer": "*"
+    },
+    "devDependencies": {
+        "gh-pages": "^6.3.0"
     }
 }

@@ -1,6 +1,6 @@
 import { BlendState, DepthStencilState, EN_BLEND, EN_BLEND_OP, EN_COLOR_WRITE, EN_COMPARISION_FUNC, EN_CULL_MODE,
     EN_DEPTH_WRITE_MASK, EN_FILL_MODE, EN_PRIMITIVE_TOPOLOGY, EN_STENCIL_OP, GraphicsDevice, GraphicsPipeline,
-    RasterizerState, RenderCommandBuffer, WGPUTexture } from "graphics";
+    RasterizerState, RenderCommandBuffer, WGPUTexture } from "@eric-schecter/graphics";
 import { Renderer } from "./renderer";
 
 export class ImageRenderer extends Renderer {
